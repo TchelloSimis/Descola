@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600" stroke-linecap="round" stroke-linejoin="round" fill="#282039">
+<title>Chuvinha particular</title>
+<defs>
+ <pattern id="ret" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><circle cx="5" cy="5" r="2.6" fill="#9a3d35" opacity=".43"/></pattern>
+ <path id="capa" d="M147 324 Q111 399 114 490 Q109 505 101 519 Q149 539 198 522 Q260 542 338 523 Q418 547 481 516 Q468 502 463 489 C462 422 419 345 363 306Z"/>
+ <path id="cap" d="M111 286 Q129 245 165 232 C216 160 336 157 383 228 Q400 250 403 284 Q418 302 418 316 L403 307 Q412 328 408 341 L399 330 C373 398 255 427 159 390 Q88 369 111 286Z"/>
+ <path id="folha" d="M39 225 Q42 156 107 117 L134 119 L122 105 Q190 57 294 67 Q424 66 495 120 L469 129 L509 131 Q552 164 561 213 Q506 188 443 194 Q366 205 316 140 Q274 196 168 182 L190 168 L144 181 Q92 177 39 225Z"/>
+ <g id="gota"><path d="M0 -28 Q28 5 11 19 Q3 26 -9 21 Q-30 11 0 -28Z" fill="#5dcfee" stroke="#282039" stroke-width="8"/><path d="M-7 7 L-6 10" stroke="#e0ffe9" stroke-width="6"/></g>
+</defs>
+<!-- pingos -->
+<path d="M98 51 l-18 29 M538 51 l-17 26 M544 259 l-21 35 M460 259 l-14 26 M48 340 l-17 36 M102 399 l-15 26 M539 442 l-18 28 M80 531 l-18 3 M500 525 l56 -3" fill="none" stroke="#49abd4" stroke-width="10"/>
+<use href="#gota" transform="translate(56 278) rotate(14)"/>
+<use href="#gota" transform="translate(498 355) rotate(11) scale(1.16)"/>
+<use href="#gota" transform="translate(499 227) rotate(7) scale(.65)"/>
+<use href="#gota" transform="translate(60 477) rotate(11) scale(.88)"/>
+<use href="#gota" transform="translate(559 395) rotate(13) scale(.66)"/>
+<!-- pés -->
+<path d="M181 482 Q163 515 129 528 Q98 551 123 564 Q129 579 153 576 Q180 590 231 550 L248 489Z M276 500 Q255 530 260 555 Q263 575 282 571 Q294 584 311 574 Q348 580 376 521 L341 487Z" fill="#9a4537" stroke="#282039" stroke-width="12"/>
+<path d="M123 564 L139 550 M153 576 l12 -17 M282 571 l9 -17 M311 574 l5 -16" fill="none" stroke="#282039" stroke-width="7"/>
+<!-- impermeável -->
+<use href="#capa" fill="#ffbd22"/>
+<path d="M134 411 Q128 490 248 483 Q389 513 418 382 L478 516 Q399 545 336 519 Q271 542 198 521 Q159 537 106 516 Q125 488 134 411Z" fill="#f28428"/>
+<path d="M142 387 Q183 469 345 405 Q294 459 246 465 L216 437 L184 459Z" fill="#cd5b30"/>
+<path d="M217 438 Q275 448 332 424 Q319 499 228 494Z" fill="#ffdf60"/>
+<use href="#capa" fill="none" stroke="#282039" stroke-width="13"/>
+<path d="M192 407 L199 522 M130 503 Q168 522 196 506 M204 506 Q265 526 333 503 Q390 520 451 506" stroke="#934035" stroke-width="6" fill="none"/>
+<path d="M221 461 h.1 M224 490 h.1" stroke="#282039" stroke-width="13"/>
+<!-- haste -->
+<path d="M302 119 Q475 171 411 481" fill="none" stroke="#282039" stroke-width="25"/>
+<path d="M302 119 Q475 171 411 481" fill="none" stroke="#50c471" stroke-width="9"/>
+<!-- capuz e cabeça -->
+<path d="M391 283 Q474 356 358 401 Q191 477 122 361 Q103 325 151 288Z" fill="#ffda40" stroke="#282039" stroke-width="12"/>
+<path d="M137 257 C105 224 146 168 180 211 L190 256Z" fill="#c86536" stroke="#282039" stroke-width="11"/>
+<path d="M149 244 Q128 217 153 213 Q174 216 165 240Z"/>
+<use href="#cap" fill="#e4873c"/>
+<path d="M131 280 Q203 207 252 210 Q344 193 380 273 Q366 338 293 362 Q191 398 133 351Z" fill="#ffb758"/>
+<path d="M284 381 Q392 339 392 260 Q411 262 401 322 Q375 400 232 402Z" fill="#bb5537"/>
+<path d="M315 358 Q369 350 393 306 Q392 359 311 381Z" fill="url(#ret)"/>
+<path d="M174 232 Q229 171 292 186 Q326 186 357 209 Q318 199 276 213 L287 203 Q244 222 174 232" fill="#d26836"/>
+<use href="#cap" fill="none" stroke="#282039" stroke-width="13"/>
+<path d="M351 232 C401 222 392 154 348 164 Q321 168 322 205" fill="#d47235" stroke="#282039" stroke-width="12"/>
+<path d="M343 208 Q331 185 355 180 Q376 183 364 202Z"/>
+<path d="M346 202 Q344 189 357 192Z" fill="#ff9880"/>
+<!-- olhos marejados -->
+<path d="M267 221 Q267 207 283 213 Q299 229 327 231 Q336 238 327 242 Q282 241 267 221Z M174 233 Q194 224 206 210 Q221 203 222 218 Q205 235 179 240 Q171 240 174 233Z"/>
+<ellipse cx="299" cy="289" rx="36" ry="38"/>
+<ellipse cx="183" cy="274" rx="25" ry="27"/>
+<path d="M280 271 h.1 M172 264 h.1" stroke="#fff9e3" stroke-width="17"/>
+<path d="M298 284 h.1 M190 270 h.1" stroke="#fff9e3" stroke-width="9"/>
+<path d="M273 310 Q293 321 325 297 Q322 323 296 322Z" fill="#7a4e94"/>
+<path d="M308 330 Q340 304 365 320 Q386 349 328 360 Q303 357 308 330" fill="#ff7560"/>
+<path d="M331 334 l-4 11 M345 329 l-4 12 M359 325 l-5 13" stroke="#ab4638" stroke-width="5"/>
+<path d="M265 302 Q279 297 288 305 Q309 312 323 299 Q342 293 338 313 Q337 322 320 321 Q303 320 305 340 Q303 351 292 349 Q283 347 284 333 Q285 324 271 324 Q255 322 265 302Z" fill="#51c4f3" stroke="#282039" stroke-width="6"/>
+<path d="M276 310 Q287 316 296 315 M315 311 L326 307" stroke="#d4ffff" stroke-width="6" fill="none"/>
+<!-- focinho e beiço -->
+<path d="M110 317 Q128 272 186 282 Q253 289 260 334 Q266 386 190 396 Q91 381 110 317Z" fill="#aa5138"/>
+<path d="M122 306 Q152 263 224 296 L249 321 Q178 291 122 306" fill="#ce733e"/>
+<path d="M119 353 Q146 378 190 374 Q223 373 254 338 Q244 391 187 394 Q134 381 119 353Z" fill="#853632"/>
+<path d="M130 319 Q132 303 149 313 Q164 324 146 330 Q125 333 130 319 M181 325 Q182 313 203 313 C229 313 222 338 191 335 Q180 334 181 325Z M147 367 Q155 348 167 348 Q174 347 180 352 Q190 347 196 350 Q208 353 212 368 Q211 377 203 372 Q192 358 184 364 Q180 368 173 363 Q168 357 155 372 Q144 378 147 367Z"/>
+<path d="M225 344 h.1 M239 338 h.1 M231 355 h.1 M129 342 h.1" stroke="#732e30" stroke-width="6"/>
+<path d="M373 281 l-2 9 M387 289 l-3 10 M378 305 l-2 7" stroke="#a84634" stroke-width="5"/>
+<!-- a manga e a pata na haste -->
+<path d="M364 451 C278 472 291 410 327 392 Q358 378 399 376 L418 446Z" fill="#ffca23" stroke="#282039" stroke-width="10"/>
+<path d="M327 405 Q347 391 372 392 L339 413 Q319 422 327 405Z" fill="#ffec84"/>
+<path d="M394 450 Q372 431 384 389 Q395 366 421 373 Q447 373 442 394 Q452 405 440 420 Q440 444 413 448Z" fill="#9b4435" stroke="#282039" stroke-width="11"/>
+<path d="M416 395 l26 -1 M416 419 l24 1" stroke="#282039" stroke-width="7"/>
+<!-- guarda-chuva de folha -->
+<use href="#folha" fill="#22aa71"/>
+<path d="M46 206 Q54 149 108 122 L146 122 L125 105 Q165 67 274 71 Q419 62 492 119 L466 133 L505 135 Q537 144 553 202 Q490 151 419 154 L305 119 L192 136 Q87 149 46 206Z" fill="#79d349"/>
+<path d="M66 196 Q160 124 306 122 Q254 172 194 177 L215 153 Q139 174 66 196 M310 121 Q470 133 543 199 Q461 169 405 191 Q356 182 310 121" fill="#158077"/>
+<path d="M90 163 Q161 124 290 116 Q186 84 133 111 Q205 63 284 79 Q434 66 485 116 Q416 89 332 112 Q426 121 493 159 Q372 118 310 122 Q185 128 90 163Z" fill="#c2e74e"/>
+<use href="#folha" fill="none" stroke="#282039" stroke-width="12"/>
+<path d="M119 172 Q219 119 301 120 Q377 124 439 180 M315 140 Q302 126 301 120 Q333 86 405 86 M300 120 Q274 97 204 98" fill="none" stroke="#174841" stroke-width="7"/>
+<!-- carona -->
+<g transform="translate(212 67) rotate(-7)">
+ <path d="M-54 6 Q-52 -10 -42 -15 C-50 -50 -10 -57 0 -36 Q11 -43 27 -36 Q47 -55 60 -28 Q65 -16 58 -7 Q74 8 55 21 Q11 36 -37 26 Q-57 22 -54 6Z" fill="#8add3e" stroke="#282039" stroke-width="9"/>
+ <path d="M-23 -22 h.1 M40 -18 h.1" stroke="#282039" stroke-width="15"/>
+ <path d="M-22 4 Q4 18 33 4" stroke="#282039" stroke-width="6" fill="none"/>
+ <path d="M-39 -3 h.1 M49 0 h.1" stroke="#ff835f" stroke-width="10"/>
+</g>
+</svg>

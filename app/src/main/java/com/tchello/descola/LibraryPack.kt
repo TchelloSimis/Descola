@@ -157,7 +157,7 @@ private fun PackSummary(pack: Pack, add: () -> Unit, whatsapp: (Boolean) -> Unit
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            val coverAction = if (count > 1) Modifier.clip(packCoverShape).clickable(
+            val coverAction = if (count > 1) Modifier.clickable(
                 role = Role.Button, onClick = changeCover
             ).semantics { contentDescription = "Alterar capa" } else Modifier
             PackCover(pack, Modifier.size(88.dp).then(coverAction))

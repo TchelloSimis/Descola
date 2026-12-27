@@ -3,13 +3,12 @@ package com.tchello.descola
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import java.io.File
 import kotlinx.coroutines.*
@@ -30,7 +29,22 @@ internal class EditorHolder : ViewModel() {
     var current: EditorSession? = null
 }
 
-internal class EditorSession(val work: Work) {
+internal enum class CutPaper(val label: String) { Checks("Xadrez"), White("Branco"), Black("Preto") }
+
+// View preferences belong to the editor, never to a sticker or its undo history.
+internal class CutPreview(context: Context) {
+    private val prefs = context.getSharedPreferences("cut_preview", Context.MODE_PRIVATE)
+    var paper by mutableStateOf(CutPaper.entries.getOrNull(prefs.getInt("paper", 0)) ?: CutPaper.Checks)
+    var opacity by mutableIntStateOf(prefs.getInt("opacity", 18).coerceIn(0, 100))
+    fun persist() = prefs.edit {
+        putInt("paper", paper.ordinal)
+        putInt("opacity", opacity)
+    }
+}
+
+internal class EditorSession(val work: Work, context: Context) {
+    val cutPreview = CutPreview(context)
+    var showingPreviewOptions by mutableStateOf(false)
     private val past = mutableStateListOf<Edit>()
     private val future = mutableStateListOf<Edit>()
     var saved by mutableStateOf(work.initial)
@@ -56,7 +70,7 @@ internal class EditorSession(val work: Work) {
     val sequence get() = presenting && playing && !busy && live == null
     val mode get() = when {
         original -> PreviewMode.Original
-        tool == Tool.Cut -> PreviewMode.Mask
+        tool == Tool.Cut -> PreviewMode.Mask(cutPreview.opacity)
         else -> PreviewMode.Result
     }
     var time by mutableIntStateOf(0)
@@ -102,6 +116,7 @@ internal class EditorSession(val work: Work) {
         if (audioPending) return
         commit()
         original = false
+        showingPreviewOptions = false
         tool = next
         zoom = 1f
         pan = Offset.Zero
@@ -238,17 +253,7 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
                             }
                             val output = when (r.mode) {
                                 PreviewMode.Original -> checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false))
-                                PreviewMode.Mask -> {
-                                    // Keep the removed area faintly visible for precise restoration.
-                                    val cutout = Art.mask(input, r.edit.mask, matte)
-                                    val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-                                    Canvas(bitmap).apply {
-                                        drawBitmap(input, 0f, 0f, Paint().apply { this.alpha = 45 })
-                                        drawBitmap(cutout, 0f, 0f, null)
-                                    }
-                                    cutout.recycle()
-                                    bitmap
-                                }
+                                is PreviewMode.Mask -> Art.mask(input, r.edit.mask, matte, r.mode.removedOpacity)
                                 PreviewMode.Result -> applyFilters(Art.render(input, r.edit, matte, at, frames.outline), r.edit, at) { prior ->
                                     composite(context, work, frames, r.edit, alpha, prior)
                                 }

@@ -27,7 +27,7 @@ object Art {
     private fun Mask.active(autoMask: Bitmap?) = inverted || strokes.isNotEmpty() || (auto && autoMask != null)
 
     /** Build the matte in source space, then multiply by the *original* alpha exactly once. */
-    fun mask(raw: Bitmap, mask: Mask, autoMask: Bitmap?): Bitmap {
+    fun mask(raw: Bitmap, mask: Mask, autoMask: Bitmap?, previewPercent: Int = 0): Bitmap {
         val result = frame()
         val canvas = Canvas(result)
         val bounds = Rect(0, 0, SIDE, SIDE)
@@ -63,6 +63,13 @@ object Art {
             } finally {
                 blurred.recycle()
             }
+        }
+        // Reveal a fraction of what's missing, before applying the source alpha.
+        // A second copy of the source underneath would thicken translucent edges.
+        if (previewPercent > 0) {
+            val amount = (previewPercent.coerceAtMost(100) * 255 + 50) / 100
+            canvas.drawColor(Color.argb(amount, 255, 255, 255),
+                if (mask.inverted) BlendMode.DST_OUT else BlendMode.DST_OVER)
         }
         canvas.drawBitmap(raw, null, bounds, Paint().apply {
             blendMode = if (mask.inverted) BlendMode.SRC_OUT else BlendMode.SRC_IN

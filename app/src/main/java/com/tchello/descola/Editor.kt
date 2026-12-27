@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 fun Editor(work: Work, onSave: (Edit) -> Unit, onCancel: () -> Unit): Unit = key(work.dir) {
     val activity = LocalActivity.current as ComponentActivity
     val holder = remember(activity) { ViewModelProvider(activity)[EditorHolder::class.java] }
-    val s = remember(holder) { holder.current?.takeIf { it.work.dir == work.dir } ?: EditorSession(work) }
+    val s = remember(holder) { holder.current?.takeIf { it.work.dir == work.dir } ?: EditorSession(work, activity.applicationContext) }
     DisposableEffect(s, activity) {
         holder.current = s
         onDispose { if (!activity.isChangingConfigurations && holder.current === s) holder.current = null }
@@ -53,6 +53,7 @@ fun Editor(work: Work, onSave: (Edit) -> Unit, onCancel: () -> Unit): Unit = key
     BackHandler {
         when {
             s.original -> s.original = false
+            s.showingPreviewOptions -> s.showingPreviewOptions = false
             s.tool != null -> s.open(null)
             else -> exit()
         }
@@ -291,7 +292,7 @@ private fun Controls(s: EditorSession, cap: Dp, side: Boolean, modifier: Modifie
         color = MaterialTheme.colorScheme.surfaceContainerLow) {
         if (!s.hasPreview) Spacer(Modifier.height(if (s.problem == null) 172.dp else 0.dp))
         else if (tool == null) ToolGrid(s) else key(tool) {
-            val scroll = rememberScrollState()
+            val scroll = key(s.showingPreviewOptions) { rememberScrollState() }
             val overflows by remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
             val adjustable = !side && (expanded || overflows)
             val handle = if (!adjustable) Modifier else Modifier.pointerInput(tool) {
@@ -316,6 +317,22 @@ private fun Controls(s: EditorSession, cap: Dp, side: Boolean, modifier: Modifie
                                 side || scale > 1.15f -> MaterialTheme.typography.titleMedium
                                 else -> MaterialTheme.typography.titleLarge
                             }, fontWeight = FontWeight.SemiBold)
+                        if (tool == Tool.Cut) {
+                            val options = s.showingPreviewOptions
+                            val label = if (options) "Pincel" else "Prévia"
+                            val icon = if (options) Icons.Rounded.Brush else Icons.Rounded.Visibility
+                            val toggle = {
+                                s.original = false
+                                s.showingPreviewOptions = !options
+                            }
+                            if (scale > 1.15f || side || s.zoom > 1f) {
+                                IconButton(onClick = toggle) { Icon(icon, label) }
+                            } else TextButton(onClick = toggle) {
+                                Icon(icon, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(label)
+                            }
+                        }
                         if (tool == Tool.Filter) RecipeMenu(s)
                         if (tool == Tool.Ink && s.blank) {
                             if (scale <= 1.15f && s.zoom <= 1f) {
@@ -338,14 +355,14 @@ private fun Controls(s: EditorSession, cap: Dp, side: Boolean, modifier: Modifie
                     }
                 }
                 Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll).padding(bottom = 16.dp)) {
-                    if (tool == Tool.Cut && s.work.sourceMs > 0 && s.work.animated) {
+                    if (tool == Tool.Cut && !s.showingPreviewOptions && s.work.sourceMs > 0 && s.work.animated) {
                         Text(if (s.edit.mask.auto && s.edit.mask.perFrame) "Traços manuais valem para todo o vídeo" else "Máscara fixa em todos os quadros",
                             Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     when (tool) {
                         Tool.Border -> BorderPanel(s)
-                        Tool.Cut -> BrushPanel(s, true)
+                        Tool.Cut -> if (s.showingPreviewOptions) CutPreviewPanel(s) else BrushPanel(s, true)
                         Tool.Text -> CaptionPanel(s)
                         Tool.Ink -> BrushPanel(s, false)
                         Tool.Image -> ImagePanel(s)

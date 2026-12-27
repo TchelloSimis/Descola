@@ -1,7 +1,12 @@
 package com.tchello.descola
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -37,6 +42,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -195,18 +201,56 @@ private fun PreviewActions(stacked: Boolean, content: @Composable (Modifier) -> 
 }
 
 // Decode one frame per thumbnail. Only the open preview owns a running animation.
+// O WebP é quadrado mesmo quando a foto não é. Arredonde a foto, não o espaço transparente.
+private fun Bitmap.libraryPhoto(): Bitmap {
+    val pixels = IntArray(width * height)
+    getPixels(pixels, 0, width, 0, 0, width, height)
+    var left = width
+    var top = height
+    var right = 0
+    var bottom = 0
+    var opaque = 0
+    for (y in 0 until height) for (x in 0 until width) {
+        val alpha = pixels[y * width + x] ushr 24
+        if (alpha == 0) continue
+        left = minOf(left, x)
+        top = minOf(top, y)
+        right = maxOf(right, x + 1)
+        bottom = maxOf(bottom, y + 1)
+        if (alpha >= 240) opaque++
+    }
+    val w = right - left
+    val h = bottom - top
+    // Preserve recortes, desenhos e transparências em vez de mascarar as pontas.
+    if (minOf(w, h) < 8 || opaque < w * h * .96f) return this
+    val radius = minOf(w, h) * .18f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = BitmapShader(this@libraryPhoto, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val result = createBitmap(w, h)
+    Canvas(result).apply {
+        translate(-left.toFloat(), -top.toFloat())
+        drawRoundRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), radius, radius, paint)
+    }
+    return result
+}
+
 @Composable
-internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean = false, playing: Boolean = false) {
+internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean = false,
+    playing: Boolean = false, thumbnail: Boolean = false) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    key(sticker.revision, full) {
+    key(sticker.revision, full, thumbnail) {
         val picture by produceState<Result<Drawable>?>(null) {
             value = withContext(Dispatchers.IO) {
                 runCatching {
                     val source = ImageDecoder.createSource(File(assetsFor(context, sticker), "sticker.webp"))
                     if (full) ImageDecoder.decodeDrawable(source) else {
-                        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ -> decoder.setTargetSampleSize(2) }
-                        bitmap.toDrawable(resources)
+                        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                            decoder.setTargetSampleSize(2)
+                            if (thumbnail) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                        (if (thumbnail) bitmap.libraryPhoto() else bitmap).toDrawable(resources)
                     }
                 }
             }

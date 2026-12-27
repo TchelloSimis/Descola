@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -180,7 +179,13 @@ private fun DrawScope.frame(image: ImageBitmap, origin: Offset, unit: Float) {
     drawImage(image, dstOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt()), dstSize = IntSize(side, side))
 }
 
-private fun DrawScope.loupe(image: ImageBitmap, stroke: Stroke, origin: Offset, unit: Float, paper: Color) {
+private fun DrawScope.paper(color: Color?, checks: ImageBitmap) {
+    if (color != null) drawRect(color) else drawImage(checks,
+        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.None)
+}
+
+private fun DrawScope.loupe(image: ImageBitmap, stroke: Stroke, origin: Offset, unit: Float,
+                            color: Color?, checks: ImageBitmap) {
     val point = stroke.points.last()
     val raw = Offset(point.x, point.y)
     val cursor = origin + raw * unit
@@ -189,7 +194,7 @@ private fun DrawScope.loupe(image: ImageBitmap, stroke: Stroke, origin: Offset, 
     val center = Offset(if (cursor.x < size.width / 2) size.width - inset else inset, inset)
     val scale = min(unit * 2.4f, radius * 1.6f / stroke.size)
     clipPath(Path().apply { addOval(Rect(center, radius)) }) {
-        drawCircle(paper, radius, center)
+        paper(color, checks)
         frame(image, center - raw * scale, scale)
         val brush = if (stroke.lasso) 3.dp.toPx() else stroke.size * scale / 2
         drawCircle(Color.Black, brush, center, style = Line(2.5.dp.toPx()))
@@ -204,6 +209,17 @@ internal fun Artwork(s: EditorSession, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     var trace by remember { mutableStateOf<Stroke?>(null) }
     val paint = s.tool == Tool.Cut || s.tool == Tool.Ink
+    val background = when (if (s.tool == Tool.Cut) s.cutPreview.paper else CutPaper.Checks) {
+        CutPaper.White -> Color.White
+        CutPaper.Black -> Color.Black
+        CutPaper.Checks -> null
+    }
+    val base = colors.surfaceContainer
+    val tile = colors.onSurface.copy(alpha = .045f).compositeOver(base)
+    val checks = remember(base, tile) {
+        val pixels = IntArray(24 * 24) { i -> if ((i + i / 24) % 2 == 0) tile.toArgb() else base.toArgb() }
+        android.graphics.Bitmap.createBitmap(pixels, 24, 24, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
     val caption = if (s.tool == Tool.Text) s.edit.texts.getOrNull(s.layer) else null
     val bounds = caption?.let { c -> remember(c.text, c.size, c.font, c.bold, c.italic, c.edgeWidth, c.edge) { c.bounds() } }
     val spoken = when {
@@ -213,16 +229,8 @@ internal fun Artwork(s: EditorSession, modifier: Modifier) {
     }
     Box(modifier.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize().semantics { contentDescription = spoken }.gestures(s) { trace = it }
-                .drawWithCache {
-                    val base = colors.surfaceContainer
-                    val tile = colors.onSurface.copy(alpha = .045f).compositeOver(base)
-                    val pixels = IntArray(24 * 24) { i -> if ((i + i / 24) % 2 == 0) tile.toArgb() else base.toArgb() }
-                    val checks = android.graphics.Bitmap.createBitmap(pixels, 24, 24,
-                        android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-                    val bounds = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                    onDrawBehind { drawImage(checks, dstSize = bounds, filterQuality = FilterQuality.None) }
-                }) {
+            Canvas(Modifier.fillMaxSize().semantics { contentDescription = spoken }.gestures(s) { trace = it }) {
+                paper(background, checks)
                 val image = s.preview ?: return@Canvas
                 val unit = size.width / 512f
                 val scale = unit * s.zoom
@@ -252,7 +260,7 @@ internal fun Artwork(s: EditorSession, modifier: Modifier) {
                         drawPath(path, Color.Black.copy(.6f), style = Line(2.dp.toPx()))
                         drawPath(path, Color.White, style = dash)
                     }
-                    loupe(image, stroke, origin, scale, colors.surfaceContainerHigh)
+                    loupe(image, stroke, origin, scale, background, checks)
                 }
             }
             when {

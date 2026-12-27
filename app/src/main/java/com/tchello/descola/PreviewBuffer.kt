@@ -6,7 +6,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.sqrt
 
-internal enum class PreviewMode { Result, Original, Mask }
+internal sealed interface PreviewMode {
+    data object Result : PreviewMode
+    data object Original : PreviewMode
+    data class Mask(val removedOpacity: Int) : PreviewMode
+}
 
 // Inverse of the encoder's integer timestamp i * duration / count, including
 // fractional intervals: at 30 fps frame 1 already starts at 33 ms, not 34.

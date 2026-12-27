@@ -50,7 +50,8 @@ internal fun Option(title: String, active: Boolean, icon: ImageVector? = null, a
 
 @Composable
 internal fun Gauge(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
-                   display: String = value.roundToInt().toString(), finish: () -> Unit = {}, change: (Float) -> Unit) {
+                   display: String = value.roundToInt().toString(), finish: () -> Unit = {},
+                   stackLabel: Boolean = false, change: (Float) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val text = MaterialTheme.typography.labelLarge
     val number = text.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold, color = scheme.primary)
@@ -59,7 +60,7 @@ internal fun Gauge(label: String, value: Float, range: ClosedFloatingPointRange<
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val labelWidth = 92.dp * scale
         val valueWidth = 68.dp * scale
-        val stacked = scale > 1.2f || maxWidth < labelWidth + valueWidth + 120.dp
+        val stacked = stackLabel || scale > 1.2f || maxWidth < labelWidth + valueWidth + 120.dp
         Column {
             if (stacked) Row(Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -162,6 +163,29 @@ internal fun BorderPanel(s: EditorSession) {
     Palette("Cor", l.outlineColor) { s.commit(e.copy(look = l.copy(outlineColor = it))) }
     s.Adjust("Sombra", l.shadow, 0f..24f) { e.copy(look = l.copy(shadow = it)) }
     Palette("Fundo", l.background, clear = true) { s.commit(e.copy(look = l.copy(background = it))) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CutPreviewPanel(s: EditorSession) {
+    val view = s.cutPreview
+    Text("Fundo da prévia", style = MaterialTheme.typography.labelLarge)
+    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (paper in CutPaper.entries) {
+            Option(paper.label, view.paper == paper) {
+                s.original = false
+                view.paper = paper
+                view.persist()
+            }
+        }
+    }
+    Gauge("Opacidade da área removida", view.opacity.toFloat(), 0f..100f, "${view.opacity}%",
+        finish = view::persist, stackLabel = true) {
+        s.original = false
+        s.playing = false
+        view.opacity = it.roundToInt()
+    }
 }
 
 @Composable

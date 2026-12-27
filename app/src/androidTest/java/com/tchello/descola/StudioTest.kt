@@ -51,6 +51,10 @@ class StudioTest {
         val pen = Stroke(listOf(Pt(256f,256f)), 48f)
         val erase = Mask(auto = true, strokes = listOf(pen.copy(erase = true)))
         assertEquals(0, Color.alpha(Art.mask(raw, erase, ml).getPixel(256,256)))
+        assertEquals(128, Color.alpha(Art.mask(raw, erase, ml, previewPercent = 50).getPixel(256,256)))
+        val inverted = Mask(inverted = true)
+        assertEquals(255, Color.alpha(Art.mask(raw, inverted, null, previewPercent = 100).getPixel(256,256)))
+        assertEquals(0, Color.alpha(Art.mask(raw, inverted, null).getPixel(256,256)))
         val edit = Edit(mask = erase.copy(strokes = erase.strokes + pen), texts = listOf(Caption("Café")),
             fx = listOf(FilterStep("fry", 48), FilterStep("jpeg", 81)))
         checkpoint(p.work, edit)

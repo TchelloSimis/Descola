@@ -4,8 +4,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -42,7 +40,6 @@ import java.util.Locale
 internal class LibraryPosition : ViewModel() {
     var query = ""
     var order = 0
-    var animated: Boolean? = null
     var first = 0
     var offset = 0
     var packId: String? = null
@@ -101,22 +98,16 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
     val position = libraryPosition()
     var query by rememberSaveable { mutableStateOf(position.query) }
     var order by rememberSaveable { mutableStateOf(PackOrder.entries[position.order]) }
-    var animated by rememberSaveable { mutableStateOf(position.animated) }
     val grid = rememberLazyGridState(position.first, position.offset)
     DisposableEffect(grid) {
         onDispose {
             position.query = query
             position.order = order.ordinal
-            position.animated = animated
             position.first = grid.firstVisibleItemIndex
             position.offset = grid.firstVisibleItemScrollOffset
         }
     }
-    val mixed = remember(packs) { packs.any { it.animated } && packs.any { !it.animated } }
-    val results = remember(packs, query, order) { shelves(packs, query, order) }
-    val rows = remember(results, animated) {
-        if (animated == null) results else results.filter { it.pack.animated == animated }
-    }
+    val rows = remember(packs, query, order) { shelves(packs, query, order) }
     var searching by remember { mutableStateOf(false) }
     val dragging by grid.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragging) { if (dragging && searching) focus.clearFocus() }
@@ -150,10 +141,10 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                             Icon(Icons.Rounded.Style, null, Modifier.size(52.dp), tint = colors.onSecondaryContainer)
                         }
                         Spacer(Modifier.height(24.dp))
-                        Button({ focus.clearFocus(); query = ""; animated = null; onNew() }, Modifier.heightIn(min = 56.dp)) {
+                        Button({ focus.clearFocus(); query = ""; onNew() }, Modifier.heightIn(min = 56.dp)) {
                             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo pacote")
                         }
-                        TextButton({ focus.clearFocus(); query = ""; animated = null; onImport() }) {
+                        TextButton({ focus.clearFocus(); query = ""; onImport() }) {
                             Icon(Icons.Rounded.Restore, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp)); Text("Restaurar cópia")
                         }
@@ -210,27 +201,16 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                         }
                     }
                 }
-                if (mixed || animated != null) {
-                    item {
-                        PackFilters(animated) {
-                            focus.clearFocus()
-                            animated = it
-                            grid.requestScrollToItem(0)
-                        }
-                    }
-                }
                 if (rows.isEmpty()) {
                     item {
                         Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Nenhum resultado", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-                            val otherKind = results.isNotEmpty()
                             TextButton({
                                 focus.clearFocus()
-                                animated = null
-                                if (!otherKind) query = ""
+                                query = ""
                                 grid.requestScrollToItem(0)
-                            }) { Text(if (otherKind) "Todos os tipos" else "Ver todos os pacotes") }
+                            }) { Text("Ver todos os pacotes") }
                         }
                     }
                 }
@@ -249,38 +229,21 @@ private fun LibraryActions(onImport: () -> Unit, onNew: () -> Unit) {
     FilledIconButton({ focus.clearFocus(); onNew() }) { Icon(Icons.Rounded.Add, "Novo pacote") }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PackFilters(animated: Boolean?, choose: (Boolean?) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FlowRow(Modifier.fillMaxWidth().selectableGroup().padding(bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((kind, label) in listOf(null to "Todos", false to "Fixos", true to "Animados")) {
-            val active = kind == animated
-            Box(Modifier.clip(CircleShape).selectable(active, role = Role.RadioButton, onClick = { choose(kind) })
-                .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                Text(label, Modifier.background(if (active) colors.secondary else Color.Transparent, CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge,
-                    color = if (active) colors.onSecondary else colors.onSurfaceVariant,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-            }
-        }
-    }
-}
-
 internal fun Pack.coverSticker(): Sticker? = stickers.firstOrNull { it.id == coverId } ?: stickers.firstOrNull()
 internal fun Pack.kindLabel() = if (animated) "Animadas" else "Fixas"
-internal val packCoverShape = RoundedCornerShape(28.dp, 28.dp, 12.dp, 28.dp)
+internal val packCoverShape = RoundedCornerShape(18.dp)
 
 @Composable
 internal fun PackCover(pack: Pack, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
     val cover = pack.coverSticker()
-    val tone = if (pack.animated) colors.tertiaryContainer else colors.secondaryContainer
-    Box(modifier.clip(packCoverShape).background(tone), contentAlignment = Alignment.Center) {
-        if (cover != null) StickerPicture(cover, Modifier.fillMaxSize().padding(4.dp))
-        else Icon(if (pack.animated) Icons.Rounded.Movie else Icons.Rounded.Style, null, Modifier.fillMaxSize(.5f),
-            tint = if (pack.animated) colors.onTertiaryContainer else colors.onSecondaryContainer)
+    if (cover != null) {
+        StickerPicture(cover, modifier, thumbnail = true)
+    } else {
+        val colors = MaterialTheme.colorScheme
+        Box(modifier.clip(packCoverShape).background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(if (pack.animated) Icons.Rounded.Movie else Icons.Rounded.Style, null,
+                Modifier.fillMaxSize(.44f), tint = colors.onSurfaceVariant)
+        }
     }
 }
 
@@ -299,15 +262,8 @@ private fun PackRow(shelf: PackRowData, modifier: Modifier, open: () -> Unit) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .clickable(role = Role.Button, onClickLabel = "Abrir pacote", onClick = open)
         .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val size = if (large) 68.dp else 92.dp
-        Box(Modifier.size(size)) {
-            if (count > 1) {
-                val spine = if (pack.animated) colors.tertiary else colors.secondary
-                Spacer(Modifier.align(Alignment.TopEnd).size(size - 8.dp).background(spine, packCoverShape))
-            }
-            PackCover(pack, Modifier.align(Alignment.BottomStart).size(if (count > 1) size - 5.dp else size))
-        }
-        Spacer(Modifier.width(12.dp))
+        PackCover(pack, Modifier.size(if (large) 68.dp else 88.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(pack.name, style = type.titleMedium, fontWeight = FontWeight.Bold,
                 maxLines = if (large) 3 else 2, overflow = TextOverflow.Ellipsis)
@@ -320,7 +276,7 @@ private fun PackRow(shelf: PackRowData, modifier: Modifier, open: () -> Unit) {
             if (shelf.samples.isNotEmpty()) {
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     shelf.samples.forEach { sticker ->
-                        key(sticker.id) { StickerPicture(sticker, Modifier.size(40.dp)) }
+                        key(sticker.id) { StickerPicture(sticker, Modifier.size(36.dp), thumbnail = true) }
                     }
                 }
             }

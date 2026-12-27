@@ -3,7 +3,11 @@ package com.tchello.descola
 import android.icu.lang.UCharacter
 import android.icu.lang.UProperty
 import android.icu.text.BreakIterator
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -11,7 +15,13 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,17 +30,26 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
+private fun FieldCount(count: Int, limit: Int) {
+    Text("$count/$limit", Modifier.fillMaxWidth(), textAlign = TextAlign.End,
+        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+}
+
+@Composable
 internal fun CaptionDialog(s: EditorSession, index: Int) {
     val old = s.edit.texts.getOrNull(index)
     var text by rememberSaveable(index) { mutableStateOf(old?.text.orEmpty()) }
     val focus = remember { FocusRequester() }
     fun close() { s.writing = null }
     AlertDialog(onDismissRequest = ::close, title = { Text(if (old == null) "Novo texto" else "Editar texto") }, text = {
-        OutlinedTextField(text, { if (it.length <= 240) text = it }, Modifier.fillMaxWidth().focusRequester(focus),
-            label = { Text("Texto ou emoji") }, minLines = 2, maxLines = 5, supportingText = { Text("${text.length}/240") })
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(text, { if (it.length <= 240) text = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                shape = RoundedCornerShape(16.dp), label = { Text("Texto ou emoji") }, minLines = 2, maxLines = 5,
+                supportingText = { FieldCount(text.length, 240) })
+        }
         LaunchedEffect(Unit) { focus.requestFocus() }
     }, dismissButton = { TextButton(onClick = ::close) { Text("Cancelar") } }, confirmButton = {
-        TextButton(enabled = text.isNotBlank(), onClick = {
+        Button(enabled = text.isNotBlank(), onClick = {
             if (old == null) {
                 val y = when (s.edit.texts.size) { 0 -> 384f; 1 -> 128f; else -> 256f }
                 s.commit(s.edit.copy(texts = s.edit.texts + Caption(text = text, y = if (text.length > 20 || '\n' in text) 256f else y)))
@@ -50,11 +69,16 @@ internal fun CaptionPanel(s: EditorSession) {
     val i = s.layer
     val c = e.texts.getOrNull(i)
     Strip {
-        TextButton(enabled = e.texts.size < 100, onClick = { s.writing = -1 }) { Icon(Icons.Rounded.Add, null); Text("Camada") }
+        FilledTonalButton(enabled = e.texts.size < 100, onClick = { s.writing = -1 },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Camada")
+        }
         if (c != null) {
             TextButton(onClick = { s.writing = i }) { Text("Editar") }
-            IconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(Icons.Rounded.FormatBold, "Negrito") }
-            IconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(Icons.Rounded.FormatItalic, "Itálico") }
+            FilledIconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(Icons.Rounded.FormatBold, "Negrito") }
+            FilledIconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(Icons.Rounded.FormatItalic, "Itálico") }
             IconButton(onClick = { s.commit(e.copy(texts = e.texts.filterIndexed { j, _ -> i != j })) }) {
                 Icon(Icons.Rounded.DeleteOutline, "Excluir texto")
             }
@@ -63,9 +87,14 @@ internal fun CaptionPanel(s: EditorSession) {
     if (c == null) return
     if (e.texts.size > 1) Strip {
         e.texts.forEachIndexed { at, layer ->
+            val colors = MaterialTheme.colorScheme
             FilterChip(at == i, { s.layer = at }, label = {
-                Text(layer.text, Modifier.widthIn(max = 108.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            })
+                Text(layer.text, Modifier.widthIn(max = 108.dp), maxLines = 1,
+                    fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
+            }, shape = if (at == i) CircleShape else RoundedCornerShape(12.dp), border = null,
+                colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceContainerHigh,
+                    labelColor = colors.onSurfaceVariant, selectedContainerColor = colors.primary,
+                    selectedLabelColor = colors.onPrimary))
         }
     }
     Palette("Cor", c.color) { s.commit(s.caption(c.copy(color = it))) }
@@ -124,24 +153,31 @@ internal fun TagsDialog(s: EditorSession) {
     AlertDialog(onDismissRequest = ::close, title = { Text("Emojis e descrição") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             OutlinedTextField(value, { if (it.length <= 192) value = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Emojis") }, isError = !valid,
-                supportingText = { Text(if (valid) "${selected?.size}/3" else "Escolha de 1 a 3 emojis.") })
+                shape = RoundedCornerShape(16.dp), label = { Text("Emojis") }, isError = !valid,
+                supportingText = { if (valid) FieldCount(selected.orEmpty().size, 3) else Text("Escolha de 1 a 3 emojis.") })
             Strip {
                 for (item in listOf("🙂", "😂", "❤️", "🥰", "😭", "😍", "👍", "🤣", "😅", "😱", "😎", "😡", "🙏", "🥹", "🔥", "🎉")) {
                     val current = selected.orEmpty()
                     val has = item in current
-                    IconToggleButton(has, {
-                        value = (if (has) current - item else current + item).joinToString("")
-                    }, enabled = has || current.size < 3) { Text(item, style = MaterialTheme.typography.titleLarge) }
+                    val enabled = has || current.size < 3
+                    val colors = MaterialTheme.colorScheme
+                    Box(Modifier.clip(if (has) CircleShape else RoundedCornerShape(12.dp))
+                        .background(if (has) colors.primary else colors.surfaceContainerHighest)
+                        .toggleable(value = has, enabled = enabled, role = Role.Checkbox) {
+                            value = (if (has) current - item else current + item).joinToString("")
+                        }.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(6.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(item, Modifier.alpha(if (enabled) 1f else .38f), style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(description, { if (it.length <= limit) description = it }, Modifier.fillMaxWidth(),
-                label = { Text("Descrição acessível") }, minLines = 2, maxLines = 5,
-                supportingText = { Text("${description.length}/$limit") })
+                shape = RoundedCornerShape(16.dp), label = { Text("Descrição acessível") }, minLines = 2, maxLines = 5,
+                supportingText = { FieldCount(description.length, limit) })
         }
     }, dismissButton = { TextButton(onClick = ::close) { Text("Cancelar") } }, confirmButton = {
-        TextButton(enabled = valid && description.length <= limit, onClick = {
+        Button(enabled = valid && description.length <= limit, onClick = {
             s.commit(s.edit.copy(emojis = selected.orEmpty(), description = description))
             close()
         }) { Text("Aplicar") }

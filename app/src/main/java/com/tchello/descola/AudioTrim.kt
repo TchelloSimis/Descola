@@ -2,6 +2,8 @@ package com.tchello.descola
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.*
@@ -13,9 +15,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -54,16 +58,19 @@ internal fun AudioTrim(
     val colors = MaterialTheme.colorScheme
     val from = clipTime(window.offsetMs + lo)
     val to = clipTime(window.offsetMs + hi)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(from, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-        Text(to, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    val timeStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(from, style = timeStyle, color = colors.onSurfaceVariant)
+        Text(to, style = timeStyle, color = colors.onSurfaceVariant)
     }
-    Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 6.dp)) {
+            val corner = CornerRadius(12.dp.toPx())
+            drawRoundRect(colors.surfaceContainerHigh, cornerRadius = corner)
             val scale = size.width / window.lengthMs
             val left = lo * scale
             val right = hi * scale
-            drawRoundRect(colors.primaryContainer, Offset(left, 0f), Size(right - left, size.height), CornerRadius(8.dp.toPx()))
+            drawRoundRect(colors.primaryContainer, Offset(left, 0f), Size(right - left, size.height), corner)
             val bars = (size.width / 4.dp.toPx()).toInt().coerceIn(1, window.peaks.size)
             for (i in 0 until bars) {
                 var peak = 0f
@@ -80,7 +87,9 @@ internal fun AudioTrim(
             }
             if (playhead != null) {
                 val x = ((lo + playhead) * scale).coerceIn(left, right)
-                drawLine(colors.tertiary, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
+                drawLine(colors.primaryContainer, Offset(x, 0f), Offset(x, size.height), 6.dp.toPx())
+                drawLine(colors.onPrimaryContainer, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                drawCircle(colors.onPrimaryContainer, 4.dp.toPx(), Offset(x, 0f))
             }
         }
         RangeSlider(
@@ -95,6 +104,7 @@ internal fun AudioTrim(
             },
             onValueChangeFinished = { finish(Adjustment.Trim) { update(draft) } },
             colors = SliderDefaults.colors(activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                disabledActiveTrackColor = Color.Transparent, disabledInactiveTrackColor = Color.Transparent,
                 activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = "Cortar som"
@@ -107,7 +117,10 @@ internal fun AudioTrim(
         var shift by remember(window) { mutableIntStateOf(window.offsetMs) }
         val offset = movingTo ?: shift
         val position = "${clipTime(offset)} – ${clipTime(offset + AUDIO_LIMIT_MS)}"
-        Text("Trecho: $position", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Trecho", style = MaterialTheme.typography.labelLarge)
+            Text(position, style = timeStyle, color = colors.onSurfaceVariant)
+        }
         Slider(offset.toFloat(), {
             if (editing(Adjustment.Window)) shift = it.roundToInt().coerceIn(0, max)
         }, enabled = enabled(Adjustment.Window), valueRange = 0f..max.toFloat(),
@@ -122,12 +135,18 @@ internal fun AudioTrim(
             enabled = enabled(Adjustment.Volume), valueRange = 0f..2f,
             onValueChangeFinished = { finish(Adjustment.Volume) { update(draft) } },
             modifier = Modifier.weight(1f).semantics { contentDescription = "Volume"; stateDescription = percent })
-        Text(percent, Modifier.widthIn(min = 44.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge)
+        Text(percent, Modifier.width(52.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)), textAlign = TextAlign.End,
+            style = timeStyle, color = colors.primary, fontWeight = FontWeight.Bold)
     }
+    // Unlike the editor's Option, these must be disabled during a seek or an adjustment.
+    val chipColors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceContainerHigh,
+        labelColor = colors.onSurfaceVariant, selectedContainerColor = colors.primary, selectedLabelColor = colors.onPrimary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(draft.fadeIn, { if (begin()) update(draft.copy(fadeIn = !draft.fadeIn)) },
-            { Text("Entrada suave") }, enabled = enabled())
+            { Text("Entrada suave") }, enabled = enabled(), colors = chipColors, border = null,
+            shape = if (draft.fadeIn) CircleShape else RoundedCornerShape(12.dp))
         FilterChip(draft.fadeOut, { if (begin()) update(draft.copy(fadeOut = !draft.fadeOut)) },
-            { Text("Saída suave") }, enabled = enabled())
+            { Text("Saída suave") }, enabled = enabled(), colors = chipColors, border = null,
+            shape = if (draft.fadeOut) CircleShape else RoundedCornerShape(12.dp))
     }
 }

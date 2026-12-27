@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +50,7 @@ private class Playback {
     var elapsed by mutableIntStateOf(0)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: (Sound?) -> Unit) = key(work.dir) {
     val context = LocalContext.current
@@ -194,52 +196,62 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
         val colors = MaterialTheme.colorScheme
         val recording = action as? AudioRequest.Record
         val moving = action as? AudioRequest.Move
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (recording != null) recording.stop.complete(Unit)
-                else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    begin(AudioRequest.Record())
-                } else if (begin(AudioRequest.Permission)) {
-                    runCatching { permission.launch(Manifest.permission.RECORD_AUDIO) }.onFailure {
-                        error = "Não foi possível solicitar acesso ao microfone."
-                        transition(null)
-                    }
-                }
-            }, enabled = action == null || recording != null, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
-                colors = if (recording != null) ButtonDefaults.buttonColors(containerColor = colors.tertiary,
-                    contentColor = colors.onTertiary) else ButtonDefaults.buttonColors()) {
-                Icon(if (recording != null) Icons.Rounded.Stop else Icons.Rounded.Mic, null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (recording != null) "Parar" else "Gravar")
-            }
-            if (action == null) {
-                FilledTonalButton(onClick = {
-                    if (begin(AudioRequest.Picker)) {
-                        runCatching { picker.launch(arrayOf("audio/*", "video/*", "application/ogg")) }.onFailure {
-                            error = "Não foi possível abrir o seletor de arquivos."
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (maxWidth < 104.dp + 150.dp * scale) 1 else 2,
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = {
+                    if (recording != null) recording.stop.complete(Unit)
+                    else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        begin(AudioRequest.Record())
+                    } else if (begin(AudioRequest.Permission)) {
+                        runCatching { permission.launch(Manifest.permission.RECORD_AUDIO) }.onFailure {
+                            error = "Não foi possível solicitar acesso ao microfone."
                             transition(null)
                         }
                     }
-                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
-                    Icon(Icons.Rounded.FolderOpen, "Escolher áudio ou vídeo")
+                }, enabled = action == null || recording != null, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                    colors = if (recording != null) ButtonDefaults.buttonColors(containerColor = colors.tertiary,
+                        contentColor = colors.onTertiary) else if (sound != null) ButtonDefaults.filledTonalButtonColors()
+                        else ButtonDefaults.buttonColors()) {
+                    Icon(if (recording != null) Icons.Rounded.Stop else Icons.Rounded.Mic, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Arquivo")
+                    Text(if (recording != null) "Parar" else "Gravar")
                 }
-            } else {
-                TextButton({ if (request === action) cancel() }, Modifier.weight(1f)) { Text("Cancelar") }
+                if (action == null) {
+                    FilledTonalButton(onClick = {
+                        if (begin(AudioRequest.Picker)) {
+                            runCatching { picker.launch(arrayOf("audio/*", "video/*", "application/ogg")) }.onFailure {
+                                error = "Não foi possível abrir o seletor de arquivos."
+                                transition(null)
+                            }
+                        }
+                    }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
+                        Icon(Icons.Rounded.FolderOpen, "Escolher áudio ou vídeo", Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Arquivo")
+                    }
+                } else {
+                    TextButton({ if (request === action) cancel() }, Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) { Text("Cancelar") }
+                }
             }
         }
         if (recording != null) {
-            Text("${clipTime(recording.elapsed)} / 10 s", style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold, color = colors.tertiary)
-            LinearProgressIndicator(progress = { recording.elapsed.toFloat() / AUDIO_LIMIT_MS }, modifier = Modifier.fillMaxWidth())
+            FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+                Text(clipTime(recording.elapsed), Modifier.alignByBaseline(),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold, color = colors.tertiary)
+                Text(" / 10 s", Modifier.alignByBaseline(), style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
+            }
+            LinearProgressIndicator(progress = { recording.elapsed.toFloat() / AUDIO_LIMIT_MS },
+                modifier = Modifier.fillMaxWidth(), color = colors.tertiary)
         } else if (action != null && moving == null && action !is AudioRequest.Adjust) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
             if (hasVideoSound && sound?.file != "source") {
-                TextButton(enabled = action == null, onClick = { begin(AudioRequest.Video()) }) {
+                TextButton(modifier = Modifier.align(Alignment.CenterHorizontally), enabled = action == null, onClick = { begin(AudioRequest.Video()) }) {
                     Icon(Icons.Rounded.VideoFile, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Usar som do vídeo")
@@ -252,7 +264,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                         if (request == null) {
                             if (preview != null) stopPreview() else preview = Playback()
                         }
-                    }, enabled = ready != null && action == null) {
+                    }, modifier = Modifier.size(48.dp), enabled = ready != null && action == null) {
                         if (playing != null) Icon(Icons.Rounded.Stop, "Parar prévia")
                         else Icon(Icons.Rounded.PlayArrow, "Ouvir trecho")
                     }
@@ -262,9 +274,10 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                         else -> "Som importado"
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Text(name, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                         Text(if (moving != null) "Lendo trecho…" else clipTime(playing?.elapsed ?: sound.durationMs),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                            color = if (playing != null) colors.primary else colors.onSurface,
                             fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(enabled = action == null, onClick = {

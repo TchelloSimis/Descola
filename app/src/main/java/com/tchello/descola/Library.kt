@@ -3,6 +3,9 @@ package com.tchello.descola
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,7 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +42,7 @@ import java.util.Locale
 internal class LibraryPosition : ViewModel() {
     var query = ""
     var order = 0
+    var animated: Boolean? = null
     var first = 0
     var offset = 0
     var packId: String? = null
@@ -95,53 +101,76 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
     val position = libraryPosition()
     var query by rememberSaveable { mutableStateOf(position.query) }
     var order by rememberSaveable { mutableStateOf(PackOrder.entries[position.order]) }
+    var animated by rememberSaveable { mutableStateOf(position.animated) }
     val grid = rememberLazyGridState(position.first, position.offset)
     DisposableEffect(grid) {
         onDispose {
             position.query = query
             position.order = order.ordinal
+            position.animated = animated
             position.first = grid.firstVisibleItemIndex
             position.offset = grid.firstVisibleItemScrollOffset
         }
     }
-    val rows = remember(packs, query, order) { shelves(packs, query, order) }
+    val mixed = remember(packs) { packs.any { it.animated } && packs.any { !it.animated } }
+    val results = remember(packs, query, order) { shelves(packs, query, order) }
+    val rows = remember(results, animated) {
+        if (animated == null) results else results.filter { it.pack.animated == animated }
+    }
+    var searching by remember { mutableStateOf(false) }
+    val dragging by grid.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging) { if (dragging && searching) focus.clearFocus() }
     val colors = MaterialTheme.colorScheme
+    val scale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val inset = if (maxWidth < 356.dp) 16.dp else 20.dp
-        val headroom = ((maxHeight - 516.dp) / 2).coerceIn(20.dp, 124.dp)
+        val headroom = ((maxHeight - 456.dp) / 2).coerceIn(12.dp, 120.dp)
+        val stackActions = maxWidth - inset * 2 < 150.dp * scale + 96.dp
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(300.dp), state = grid,
-            modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(start = inset, end = inset, top = 12.dp, bottom = 110.dp)
+            columns = GridCells.Fixed(1), state = grid,
+            modifier = Modifier.widthIn(max = 506.dp).fillMaxSize(),
+            contentPadding = PaddingValues(start = inset, end = inset, top = 12.dp, bottom = 104.dp)
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).semantics { heading() }) { Heading("Pacotes") }
-                    if (packs.isNotEmpty()) {
-                        IconButton({ focus.clearFocus(); onImport() }) {
-                            Icon(Icons.Rounded.Restore, "Restaurar cópia")
-                        }
-                        FilledIconButton({ focus.clearFocus(); onNew() }) { Icon(Icons.Rounded.Add, "Novo pacote") }
+            item {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f).semantics { heading() }) { Heading("Pacotes") }
+                        if (packs.isNotEmpty() && !stackActions) LibraryActions(onImport, onNew)
+                    }
+                    if (packs.isNotEmpty() && stackActions) {
+                        Row(Modifier.align(Alignment.End)) { LibraryActions(onImport, onNew) }
                     }
                 }
             }
             if (packs.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item {
                     Column(Modifier.fillMaxWidth().padding(top = headroom), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Button({ query = ""; onNew() }, Modifier.heightIn(min = 56.dp)) {
+                        Box(Modifier.size(100.dp).clip(packCoverShape).background(colors.secondaryContainer),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Style, null, Modifier.size(52.dp), tint = colors.onSecondaryContainer)
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        Button({ focus.clearFocus(); query = ""; animated = null; onNew() }, Modifier.heightIn(min = 56.dp)) {
                             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo pacote")
                         }
-                        TextButton({ query = ""; onImport() }) { Text("Restaurar cópia") }
+                        TextButton({ focus.clearFocus(); query = ""; animated = null; onImport() }) {
+                            Icon(Icons.Rounded.Restore, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp)); Text("Restaurar cópia")
+                        }
                     }
                 }
             } else {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
+                item {
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         TextField(
-                            value = query, onValueChange = { query = it.take(150) },
-                            modifier = Modifier.weight(1f), singleLine = true, shape = CircleShape,
+                            value = query, onValueChange = {
+                                query = it.take(150)
+                                if (grid.firstVisibleItemIndex > 0) grid.requestScrollToItem(1)
+                            },
+                            modifier = Modifier.weight(1f).onFocusChanged { searching = it.isFocused }
+                                .semantics { contentDescription = "Buscar nos pacotes" },
+                            singleLine = true, shape = CircleShape,
                             placeholder = { Text("Buscar", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(Icons.Rounded.Search, null) },
                             trailingIcon = {
@@ -153,16 +182,19 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                             colors = TextFieldDefaults.colors(
                                 unfocusedContainerColor = colors.surfaceContainerHigh,
-                                focusedContainerColor = colors.surfaceContainerHigh,
+                                focusedContainerColor = colors.secondaryContainer,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                             )
                         )
                         if (packs.size > 1) {
                             var menu by remember { mutableStateOf(false) }
                             Box(Modifier.padding(start = 6.dp)) {
-                                IconButton({ focus.clearFocus(); menu = true }) {
-                                    Icon(Icons.Rounded.SwapVert, "Ordenar: ${order.title}",
-                                        tint = if (order == PackOrder.Original) colors.onSurfaceVariant else colors.primary)
+                                IconButton({ focus.clearFocus(); menu = true },
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        containerColor = if (order == PackOrder.Original) Color.Transparent else colors.secondaryContainer,
+                                        contentColor = if (order == PackOrder.Original) colors.onSurfaceVariant else colors.onSecondaryContainer
+                                    )) {
+                                    Icon(Icons.Rounded.SwapVert, "Ordenar: ${order.title}")
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     PackOrder.entries.forEach { item ->
@@ -178,15 +210,59 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                         }
                     }
                 }
+                if (mixed || animated != null) {
+                    item {
+                        PackFilters(animated) {
+                            focus.clearFocus()
+                            animated = it
+                            grid.requestScrollToItem(0)
+                        }
+                    }
+                }
                 if (rows.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("Nenhum resultado", Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Nenhum resultado", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                            val otherKind = results.isNotEmpty()
+                            TextButton({
+                                focus.clearFocus()
+                                animated = null
+                                if (!otherKind) query = ""
+                                grid.requestScrollToItem(0)
+                            }) { Text(if (otherKind) "Todos os tipos" else "Ver todos os pacotes") }
+                        }
                     }
                 }
                 items(rows, key = { it.pack.id }) { shelf ->
                     PackRow(shelf, Modifier.animateItem()) { focus.clearFocus(); onOpen(shelf.pack) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryActions(onImport: () -> Unit, onNew: () -> Unit) {
+    val focus = LocalFocusManager.current
+    IconButton({ focus.clearFocus(); onImport() }) { Icon(Icons.Rounded.Restore, "Restaurar cópia") }
+    FilledIconButton({ focus.clearFocus(); onNew() }) { Icon(Icons.Rounded.Add, "Novo pacote") }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PackFilters(animated: Boolean?, choose: (Boolean?) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(Modifier.fillMaxWidth().selectableGroup().padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((kind, label) in listOf(null to "Todos", false to "Fixos", true to "Animados")) {
+            val active = kind == animated
+            Box(Modifier.clip(CircleShape).selectable(active, role = Role.RadioButton, onClick = { choose(kind) })
+                .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Text(label, Modifier.background(if (active) colors.secondary else Color.Transparent, CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge,
+                    color = if (active) colors.onSecondary else colors.onSurfaceVariant,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
@@ -203,7 +279,7 @@ internal fun PackCover(pack: Pack, modifier: Modifier) {
     val tone = if (pack.animated) colors.tertiaryContainer else colors.secondaryContainer
     Box(modifier.clip(packCoverShape).background(tone), contentAlignment = Alignment.Center) {
         if (cover != null) StickerPicture(cover, Modifier.fillMaxSize().padding(4.dp))
-        else Icon(Icons.Rounded.Style, null, Modifier.fillMaxSize(.5f),
+        else Icon(if (pack.animated) Icons.Rounded.Movie else Icons.Rounded.Style, null, Modifier.fillMaxSize(.5f),
             tint = if (pack.animated) colors.onTertiaryContainer else colors.onSecondaryContainer)
     }
 }
@@ -214,22 +290,35 @@ private fun PackRow(shelf: PackRowData, modifier: Modifier, open: () -> Unit) {
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val count = pack.stickers.size
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = open)
+    val large = LocalDensity.current.fontScale > 1.25f
+    val summary = when (count) {
+        0 -> "Vazio · ${pack.kindLabel()}"
+        1 -> if (pack.animated) "1 figurinha animada" else "1 figurinha fixa"
+        else -> if (pack.animated) "$count figurinhas animadas" else "$count figurinhas fixas"
+    }
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .clickable(role = Role.Button, onClickLabel = "Abrir pacote", onClick = open)
         .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        PackCover(pack, Modifier.size(92.dp))
-        Spacer(Modifier.width(14.dp))
+        val size = if (large) 68.dp else 92.dp
+        Box(Modifier.size(size)) {
+            if (count > 1) {
+                val spine = if (pack.animated) colors.tertiary else colors.secondary
+                Spacer(Modifier.align(Alignment.TopEnd).size(size - 8.dp).background(spine, packCoverShape))
+            }
+            PackCover(pack, Modifier.align(Alignment.BottomStart).size(if (count > 1) size - 5.dp else size))
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(pack.name, style = type.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(pack.author, style = type.bodyMedium, color = colors.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(when (count) {
-                0 -> "Vazio · ${pack.kindLabel()}"
-                1 -> if (pack.animated) "1 figurinha animada" else "1 figurinha fixa"
-                else -> "$count figurinhas · ${pack.kindLabel()}"
-            }, style = type.labelMedium, color = colors.onSurfaceVariant)
+            Text(pack.name, style = type.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = if (large) 3 else 2, overflow = TextOverflow.Ellipsis)
+            if (pack.author.isNotBlank()) {
+                Text(pack.author, style = type.bodyMedium, color = colors.onSurfaceVariant,
+                    maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(summary, style = type.labelMedium,
+                color = if (pack.animated) colors.tertiary else colors.secondary)
             if (shelf.samples.isNotEmpty()) {
-                Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     shelf.samples.forEach { sticker ->
                         key(sticker.id) { StickerPicture(sticker, Modifier.size(40.dp)) }
                     }

@@ -13,8 +13,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.content.edit
+import androidx.core.graphics.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -29,29 +35,36 @@ private fun swatches(s: EditorSession, keys: List<String>): Map<String, ImageBit
     val context = LocalContext.current.applicationContext
     val thumbs = remember(s) { mutableStateMapOf<String, ImageBitmap>() }
     LaunchedEffect(s) {
-        val base = s.edit.copy(fx = emptyList())
+        val edit = s.edit
+        val base = edit.copy(fx = emptyList())
         val ms = s.time
+        val shown = s.preview?.takeIf { edit.fx.isEmpty() && s.mode == PreviewMode.Result }?.asAndroidBitmap()
         withContext(Dispatchers.Default) {
-            val mask = if (base.mask.auto) BitmapFactory.decodeFile(s.work.maskFile.path) else null
+            val matte = lazy { if (base.mask.auto) BitmapFactory.decodeFile(s.work.maskFile.path) else null }
+            val reader = lazy { Frames(s.work.source) }
+            fun sample(at: Int) = composite(context, s.work, reader.value, base, matte.value, at)
             try {
-                Frames(s.work.source).use { frames ->
-                    fun sample(at: Int) = composite(context, s.work, frames, base, mask, at)
-                    val first = sample(ms)
-                    try {
-                        for (key in keys) {
-                            ensureActive()
-                            val bitmap = first.copy(Bitmap.Config.ARGB_8888, true)
-                            try {
-                                applyFilters(bitmap, base.copy(fx = listOf(FilterStep(key, 74))), ms, reference = ::sample)
-                                val thumb = Bitmap.createScaledBitmap(bitmap, 144, 144, true).asImageBitmap()
-                                withContext(Dispatchers.Main.immediate) { thumbs[key] = thumb }
-                            } finally { bitmap.recycle() }
-                        }
-                    } finally { first.recycle() }
-                }
+                // Playback already has this frame. Only a temporal effect needs a second reader.
+                val first = if (shown == null) sample(ms) else shown.scale(512, 512)
+                try {
+                    for (key in keys) {
+                        ensureActive()
+                        val bitmap = first.copy(Bitmap.Config.ARGB_8888, true)
+                        try {
+                            applyFilters(bitmap, base.copy(fx = listOf(FilterStep(key, 74))), ms, reference = ::sample)
+                            val thumb = bitmap.scale(144, 144).asImageBitmap()
+                            withContext(Dispatchers.Main.immediate) { thumbs[key] = thumb }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { /* A failed temporal sample must not hide other filters. */ }
+                        finally { bitmap.recycle() }
+                    }
+                } finally { if (first !== shown) first.recycle() }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* The full preview reports media errors. Controls remain usable. */ }
-            finally { mask?.recycle() }
+            catch (_: Exception) { /* The editor reports source errors separately. */ }
+            finally {
+                if (reader.isInitialized()) reader.value.close()
+                if (matte.isInitialized()) matte.value?.recycle()
+            }
         }
     }
     return thumbs
@@ -63,6 +76,7 @@ internal fun FilterPanel(s: EditorSession) {
     val steps = s.edit.fx
     val keys = remember(s) { filterNames.keys.filter { it != "mosh" || s.work.animated } }
     val thumbs = swatches(s, keys)
+    val fallback = remember(s) { s.preview }
     val colors = MaterialTheme.colorScheme
     val current = steps.firstOrNull { it.key == s.focusFilter } ?: steps.lastOrNull()
     val index = steps.indexOf(current)
@@ -77,29 +91,41 @@ internal fun FilterPanel(s: EditorSession) {
             apply(steps + FilterStep(key, if (key == "jpeg") 83 else 65), key)
         }
     }
-    val strip = rememberScrollState()
-    Row(Modifier.fillMaxWidth().horizontalScroll(strip), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (key in keys) {
             val active = key == current?.key
             val at = steps.indexOfFirst { it.key == key }
-            val shape = RoundedCornerShape(if (active) 20.dp else 12.dp)
             val image = thumbs[key]
-            Column(Modifier.clip(shape).background(if (active) colors.primary else colors.surfaceContainerHigh)
+            val shape = RoundedCornerShape(18.dp)
+            Column(Modifier.clip(shape)
+                .then(if (active) Modifier.background(colors.primary) else Modifier)
                 .clickable(role = Role.Button) { select(key) }.semantics {
                     selected = active
                     if (at >= 0) stateDescription = "Posição ${at + 1}, ${if (steps[at].enabled) "ativo" else "desativado"}"
-                }.padding(horizontal = 7.dp, vertical = 5.dp).widthIn(min = 63.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceContainerHigh).drawBehind {
+                        val cell = size.width / 8
+                        for (y in 0 until 8) for (x in y % 2 until 8 step 2) {
+                            drawRect(colors.surfaceContainerHighest, Offset(x * cell, y * cell), Size(cell, cell))
+                        }
+                    }) {
                     if (image != null) Image(image, null, Modifier.fillMaxSize())
-                    if (at >= 0) Box(Modifier.align(Alignment.TopEnd).background(colors.surface, RoundedCornerShape(12.dp))
-                        .size(20.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-                        if (steps[at].enabled) Text("${at + 1}", style = MaterialTheme.typography.labelSmall, color = colors.onSurface)
-                        else Icon(Icons.Rounded.VisibilityOff, null, Modifier.size(15.dp), tint = colors.onSurface)
+                    else fallback?.let { Image(it, null, Modifier.fillMaxSize(), alpha = .45f) }
+                    if (at >= 0) Box(Modifier.align(Alignment.TopEnd)
+                        .background(colors.inverseSurface, RoundedCornerShape(bottomStart = 12.dp))
+                        .sizeIn(minWidth = 24.dp, minHeight = 24.dp).padding(horizontal = 4.dp)
+                        .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+                        if (steps[at].enabled) Text("${at + 1}", style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
+                        else Icon(Icons.Rounded.VisibilityOff, null, Modifier.size(16.dp), tint = colors.inverseOnSurface)
                     }
                 }
-                Text(filterNames.getValue(key), style = MaterialTheme.typography.labelMedium,
-                    color = if (active) colors.onPrimary else colors.onSurface, fontWeight = FontWeight.SemiBold)
+                Text(filterNames.getValue(key), Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    style = MaterialTheme.typography.labelMedium, color = if (active) colors.onPrimary else colors.onSurface,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
@@ -116,6 +142,21 @@ internal fun FilterPanel(s: EditorSession) {
         apply(reordered)
     }
     val name = filterNames.getValue(current.key)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (steps.size > 1 || !current.enabled) {
+                val position = "Camada ${index + 1} de ${steps.size}"
+                Text(if (current.enabled) position else "$position · Desativado",
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        IconButton({ s.commit(replace(current.copy(enabled = !current.enabled))) }) {
+            if (current.enabled) Icon(Icons.Rounded.Visibility, "Desativar $name", tint = colors.primary)
+            else Icon(Icons.Rounded.VisibilityOff, "Ativar $name")
+        }
+        IconButton({ apply(steps - current, null) }) { Icon(Icons.Rounded.DeleteOutline, "Remover $name") }
+    }
     if (current.enabled) {
         s.Adjust(if (current.end == null) "Intensidade" else "Início", current.amount.toFloat(), 0f..100f, "${current.amount}%") {
             replace(current.copy(amount = it.roundToInt()))
@@ -124,17 +165,12 @@ internal fun FilterPanel(s: EditorSession) {
             s.Adjust("Fim", end.toFloat(), 0f..100f, "$end%") { replace(current.copy(end = it.roundToInt())) }
         }
     }
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(name, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold)
-        IconButton({ s.commit(replace(current.copy(enabled = !current.enabled))) }) {
-            if (current.enabled) Icon(Icons.Rounded.Visibility, "Desativar $name")
-            else Icon(Icons.Rounded.VisibilityOff, "Ativar $name")
-        }
-        IconButton({ apply(steps - current, null) }) { Icon(Icons.Rounded.DeleteOutline, "Remover $name") }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (steps.size > 1) {
-            IconButton({ move(-1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Aplicar antes") }
-            IconButton({ move(1) }, enabled = index < steps.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Aplicar depois") }
+            Row {
+                FilledTonalIconButton({ move(-1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Aplicar antes") }
+                FilledTonalIconButton({ move(1) }, enabled = index < steps.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Aplicar depois") }
+            }
         }
         if (s.work.animated) {
             Option("Variar", current.end != null, Icons.Rounded.Timeline) {
@@ -176,9 +212,10 @@ internal fun RecipeMenu(s: EditorSession) {
                 if (s.work.animated || steps.none { it.key == "mosh" }) DropdownMenuItem({ Text(title) }, { load(steps) })
             }
             if (s.edit.fx.isNotEmpty()) {
+                HorizontalDivider()
                 DropdownMenuItem({ Text(if (own == null) "Guardar combinação" else "Substituir minha combinação") }, {
                     own = s.edit.fx
-                    prefs.edit().putString(slot, Gson().toJson(own)).apply()
+                    prefs.edit { putString(slot, Gson().toJson(own)) }
                     open = false
                     s.warning = "Combinação guardada."
                 }, leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) })

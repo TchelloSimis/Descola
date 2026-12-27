@@ -1,6 +1,6 @@
 # Descola
 
-Recorte fotos, transforme vídeos em figurinhas com som e monte pacotes para WhatsApp e WhatsApp Business. O Descola funciona sem internet: o recorte automático roda no celular e os originais continuam editáveis.
+Recorte fotos, transforme vídeos em figurinhas com som e monte pacotes para WhatsApp e WhatsApp Business. Você pode criar e editar sem internet: o recorte automático roda no celular e os originais continuam editáveis.
 
 **[Baixar o APK para Android](https://github.com/TchelloSimis/Descola/releases/latest)** · Android 12 ou superior · ARM64 e x86-64
 
@@ -30,6 +30,12 @@ As miniaturas usam um quadro de referência. A prévia maior acompanha as altera
 - O WhatsApp pode ler a versão proposta enquanto você confirma a adição (até dez pacotes por aplicativo). Se cancelar, a versão anterior volta a valer. O Descola fornece a capa, os dados do pacote, os WebP e os sons associados, não os originais. Para atualizar uma versão, adicione-a outra vez. Para revogar o acesso, use **Ajustes**; para remover a cópia do WhatsApp, use o próprio WhatsApp. O botão de adicionar não comprova aceite pelo destino.
 - O app não pede acesso geral ao armazenamento. A gravação requer microfone. Os arquivos são privados do app, exceto quando exportados; desinstalar pode apagar a biblioteca. A cópia manual é importante antes de trocar de aparelho. Cada ZIP aceita até 512 MiB de dados descompactados.
 
+## Atualizações
+
+Em **Ajustes → Atualizações**, confira a versão instalada e procure uma atualização. Por padrão, o Descola consulta os dados da [última versão estável](https://github.com/TchelloSimis/Descola/releases/latest) ao iniciar e ao entrar em Ajustes. Você pode desligar a busca automática e continuar verificando manualmente. Se uma versão mais nova estiver disponível, um ponto na engrenagem indica a novidade.
+
+A consulta é pública, sem conta nem chave de acesso. O aplicativo usa a permissão de internet para consultar o GitHub; não envia suas fotos, vídeos, áudios ou pacotes. A edição local não depende dessa consulta. Para atualizar, abra a página da versão e instale o APK sobre a versão anterior, sem desinstalar. O Descola não baixa nem instala atualizações por conta própria.
+
 ## Formatos e código
 
 WebP 512 × 512 com margem transparente, até 100.000 bytes fixo ou 500.000 animado; capa PNG 96 × 96. Vídeos novos usam a cadência da fonte até 30 quadros/s. Ajuste em **Animar → Quadros/s**. O codificador adapta a compressão à cena, junta quadros idênticos e só então, se necessário, reduz a cadência. Um trecho menor deixa mais espaço para detalhes. Animações e sons têm até 10 s. O áudio é Ogg Opus mono a 48 kHz, servido separadamente. [Contrato oficial de figurinhas Android](https://github.com/WhatsApp/stickers/blob/main/Android/README.md).
@@ -51,4 +57,4 @@ Para distribuir a release, confira alinhamento e assine o APK com `apksigner`. A
 adb shell am instrument -w com.tchello.descola.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Os testes de instrumentação cobrem recorte, rascunho e restauração, intensidade e repetibilidade dos filtros, WebP animado e Opus, publicação e revogação via provedor. Capturas, ensaios de gesto e medições de bancada não são dependências do projeto.
+Os testes de instrumentação cobrem recorte, rascunho e restauração, intensidade e repetibilidade dos filtros, WebP animado e Opus, publicação e revogação via provedor, além da validação das versões e do controle de consultas. Capturas, ensaios de gesto e medições de bancada não são dependências do projeto.

@@ -37,32 +37,46 @@ internal fun Strip(content: @Composable RowScope.() -> Unit) {
 @Composable
 internal fun Option(title: String, active: Boolean, icon: ImageVector? = null, apply: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    val tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val shape = if (active) CircleShape else RoundedCornerShape(12.dp)
+    val tint = if (active) colors.onPrimary else colors.onSurfaceVariant
     Row(Modifier.clip(shape).clickable(role = Role.Button, onClick = apply).semantics { selected = active }
-        .padding(vertical = 4.dp).background(if (active) colors.secondaryContainer else Color.Transparent, shape)
-        .heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(vertical = 4.dp).background(if (active) colors.primary else colors.surfaceContainerHigh, shape)
+        .heightIn(min = 40.dp).widthIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = tint)
-        Text(title, color = tint, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+        Text(title, color = tint, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 internal fun Gauge(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
                    display: String = value.roundToInt().toString(), finish: () -> Unit = {}, change: (Float) -> Unit) {
-    val tall = LocalDensity.current.fontScale > 1.2f
+    val scheme = MaterialTheme.colorScheme
     val text = MaterialTheme.typography.labelLarge
-    val number = text.copy(fontFeatureSettings = "tnum")
-    if (tall) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = text)
-        Text(display, style = number)
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (!tall) Text(label, Modifier.width(88.dp), style = text)
-        Slider(value.coerceIn(range), change, Modifier.weight(1f).semantics { contentDescription = label; stateDescription = display },
-            valueRange = range, onValueChangeFinished = finish)
-        if (!tall) Text(display, Modifier.widthIn(min = 56.dp).padding(start = 6.dp), style = number, textAlign = TextAlign.End)
+    val number = text.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold, color = scheme.primary)
+    // Reserve both columns independently of the current value, even while crossing zero.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val labelWidth = 92.dp * scale
+        val valueWidth = 68.dp * scale
+        val stacked = scale > 1.2f || maxWidth < labelWidth + valueWidth + 120.dp
+        Column {
+            if (stacked) Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = text)
+                Text(display, style = number, textAlign = TextAlign.End)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!stacked) Text(label, Modifier.width(labelWidth), style = text)
+                Slider(value.coerceIn(range), change, Modifier.weight(1f).semantics {
+                    contentDescription = label
+                    stateDescription = display
+                }, valueRange = range, onValueChangeFinished = finish,
+                    colors = SliderDefaults.colors(inactiveTrackColor = scheme.onSurfaceVariant.copy(alpha = .28f)))
+                if (!stacked) Text(display, Modifier.width(valueWidth).padding(start = 4.dp),
+                    style = number, textAlign = TextAlign.End)
+            }
+        }
     }
 }
 
@@ -75,33 +89,25 @@ internal fun EditorSession.Adjust(label: String, value: Float, range: ClosedFloa
     }
 }
 
-private val colors = listOf(-1, 0xff16151a.toInt(), 0xffff465c.toInt(), 0xfffe872f.toInt(), 0xffffd23c.toInt(),
-    0xffbded56.toInt(), 0xff07a96f.toInt(), 0xff39e4dd.toInt(), 0xff55bdff.toInt(), 0xff3951e4.toInt(),
-    0xff8a45e9.toInt(), 0xffeb4dc7.toInt(), 0xffffadbf.toInt(), 0xffffdbb6.toInt())
+private val swatches = linkedMapOf(
+    -1 to "Branco", 0xff16151a.toInt() to "Preto", 0xffff465c.toInt() to "Vermelho",
+    0xfffe872f.toInt() to "Laranja", 0xffffd23c.toInt() to "Amarelo", 0xffbded56.toInt() to "Verde-limão",
+    0xff07a96f.toInt() to "Verde", 0xff39e4dd.toInt() to "Turquesa", 0xff55bdff.toInt() to "Azul-claro",
+    0xff3951e4.toInt() to "Azul", 0xff8a45e9.toInt() to "Violeta", 0xffeb4dc7.toInt() to "Magenta",
+    0xffffadbf.toInt() to "Rosa", 0xffffdbb6.toInt() to "Pêssego"
+)
+
+private fun Color.contrastingInk() = if (luminance() > .179f) Color.Black else Color.White
 
 @Composable
 internal fun Palette(label: String, color: Int, clear: Boolean = false, apply: (Int) -> Unit) {
     var custom by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.widthIn(max = 84.dp).padding(end = 6.dp), style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { custom = true }) { Icon(Icons.Rounded.Colorize, "Personalizar: $label") }
-            val choices = if (clear) listOf(0) + colors else colors
-            for (argb in if (color in choices) choices else listOf(color) + choices) {
-                val chosen = color == argb
-                val name = if (argb == 0) "Transparente" else "#%06X".format(argb and 0xffffff)
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { apply(argb) }
-                    .semantics { contentDescription = "$label: $name"; selected = chosen }, contentAlignment = Alignment.Center) {
-                    val ink = Color(argb)
-                    if (chosen) Box(Modifier.size(42.dp).border(2.dp, scheme.primary, CircleShape))
-                    Box(Modifier.size(32.dp).background(ink, CircleShape).border(1.dp, scheme.outline.copy(.4f), CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        if (argb == 0) Icon(Icons.Rounded.Block, null, Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
-                        else if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = if (ink.luminance() > .4f) Color.Black else Color.White)
-                    }
-                }
-            }
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Column(Modifier.fillMaxWidth()) {
+        if (scale > 1.2f) Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (scale <= 1.2f) Text(label, Modifier.width(92.dp * scale), style = MaterialTheme.typography.labelLarge)
+            ColorStrip(label, color, clear, { custom = true }, apply)
         }
     }
     if (custom) {
@@ -113,14 +119,38 @@ internal fun Palette(label: String, color: Int, clear: Boolean = false, apply: (
         AlertDialog(onDismissRequest = { custom = false }, title = { Text(label) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Box(Modifier.fillMaxWidth().height(60.dp).background(Color(rgb), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                    Text("#%06X".format(rgb and 0xffffff), color = if (Color(rgb).luminance() > .4f) Color.Black else Color.White)
+                    Text("#%06X".format(rgb and 0xffffff), color = Color(rgb).contrastingInk(),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Gauge("Matiz", hue, 0f..360f, "${hue.roundToInt()}°") { hue = it }
                 Gauge("Saturação", sat, 0f..1f, percent(sat)) { sat = it }
                 Gauge("Brilho", lum, 0f..1f, percent(lum)) { lum = it }
             }
-        }, confirmButton = { TextButton(onClick = { apply(rgb); custom = false }) { Text("Aplicar") } },
+        }, confirmButton = { Button(onClick = { apply(rgb); custom = false }) { Text("Aplicar") } },
             dismissButton = { TextButton(onClick = { custom = false }) { Text("Cancelar") } })
+    }
+}
+
+@Composable
+private fun ColorStrip(label: String, color: Int, clear: Boolean, customize: () -> Unit, apply: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(onClick = customize) { Icon(Icons.Rounded.Colorize, "Personalizar: $label") }
+        val choices = if (clear) listOf(0) + swatches.keys else swatches.keys.toList()
+        for (argb in if (color in choices) choices else listOf(color) + choices) {
+            val chosen = color == argb
+            val name = if (argb == 0) "Transparente" else swatches[argb] ?: "#%06X".format(argb and 0xffffff)
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { apply(argb) }
+                .semantics { contentDescription = "$label: $name"; selected = chosen }, contentAlignment = Alignment.Center) {
+                val ink = Color(argb)
+                if (chosen) Box(Modifier.size(42.dp).border(2.dp, scheme.primary, CircleShape))
+                Box(Modifier.size(32.dp).background(ink, CircleShape).border(1.dp, scheme.outline.copy(.4f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    if (argb == 0) Icon(Icons.Rounded.Block, null, Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
+                    else if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = ink.contrastingInk())
+                }
+            }
+        }
     }
 }
 
@@ -182,8 +212,8 @@ internal fun ImagePanel(s: EditorSession) {
     val t = e.transform
     Strip {
         TextButton(onClick = { s.playing = false; s.fitting = true }) { Text("Enquadrar") }
-        IconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na horizontal") }
-        IconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
+        FilledIconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na horizontal") }
+        FilledIconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
         IconButton(onClick = { s.commit(e.copy(transform = t.copy(rotation = (t.rotation + 630f) % 360f - 180f))) }) {
             Icon(Icons.AutoMirrored.Rounded.RotateRight, "Girar 90 graus")
         }

@@ -22,6 +22,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -46,6 +47,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        studio.updates.refresh()
+    }
     override fun onSaveInstanceState(outState: Bundle) { outState.putString("open", studio.opened); super.onSaveInstanceState(outState) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); deliver(intent) }
     @Suppress("DEPRECATION") private fun deliver(i: Intent?) {
@@ -58,6 +63,12 @@ class MainActivity : ComponentActivity() {
     val context = LocalContext.current
     val pager = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
+    // A restored tab or a partially visible neighbour isn't a new visit.
+    LaunchedEffect(pager, vm) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+            if (page == 2) vm.updates.check()
+        }
+    }
     val snack = remember { SnackbarHostState() }
     val stateHolder = rememberSaveableStateHolder()
     val project = vm.project
@@ -125,10 +136,11 @@ class MainActivity : ComponentActivity() {
                         0 -> CreatePage(vm.animated, { vm.animated = it }, ::choose)
                         1 -> Library(vm.shelf.packs, { vm.opened = it.id }, { vm.sheet = Sheet.NEW },
                             { restore.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) })
-                        2 -> Preferences(vm.options, dark, vm.shelf.sent, vm::preferences, vm::withdraw)
+                        2 -> Preferences(vm.options, dark, vm.shelf.sent, vm::preferences, vm::withdraw, vm.updates)
                     }
                 }
-                Dock(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                Dock(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                    updateAvailable = vm.updates.state.available != null)
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (pack == null && project == null) 92.dp else 12.dp))

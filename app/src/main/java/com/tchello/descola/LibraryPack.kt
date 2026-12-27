@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +82,10 @@ fun PackPage(
         }
     }
     BackHandler { if (browsing) onBack() else cancelTask() }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val gutter = if (maxWidth < 356.dp) 16.dp else 20.dp
+        Column(Modifier.widthIn(max = 506.dp).fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = gutter - 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (browsing) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
                 else IconButton({ cancelTask() }) { Icon(Icons.Rounded.Close, "Cancelar") }
@@ -91,7 +93,7 @@ fun PackPage(
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (browsing) {
-                    if (list.size in 1..29) FilledIconButton(onAdd) { Icon(Icons.Rounded.Add, "Adicionar figurinha") }
+                    if (list.size in 3..29) FilledTonalIconButton(onAdd) { Icon(Icons.Rounded.Add, "Adicionar figurinha") }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Opções do pacote") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -114,8 +116,8 @@ fun PackPage(
                 } else if (moving >= 0) StickerPicture(list[moving], Modifier.size(48.dp))
             }
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(88.dp), state = grid, modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                columns = GridCells.Adaptive(90.dp), state = grid, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = gutter, end = gutter, top = 12.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (browsing) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -158,19 +160,22 @@ private fun PackSummary(pack: Pack, add: () -> Unit, whatsapp: (Boolean) -> Unit
             val coverAction = if (count > 1) Modifier.clip(packCoverShape).clickable(
                 role = Role.Button, onClick = changeCover
             ).semantics { contentDescription = "Alterar capa" } else Modifier
-            PackCover(pack, Modifier.size(76.dp).then(coverAction))
+            PackCover(pack, Modifier.size(88.dp).then(coverAction))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(pack.author, style = type.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(pack.author, style = type.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${pack.kindLabel()} · $count de 30", style = type.bodyMedium, color = colors.onSurfaceVariant)
+                if (count < 3) {
+                    val missing = 3 - count
+                    Text(if (missing == 1) "Falta 1 para o WhatsApp" else "Faltam $missing para o WhatsApp",
+                        style = type.labelLarge, color = colors.primary)
+                }
             }
         }
         if (count < 3) {
-            val missing = 3 - count
-            Text(if (missing == 1) "Falta 1 figurinha para adicionar ao WhatsApp."
-                else "Faltam $missing figurinhas para adicionar ao WhatsApp.",
-                style = type.bodyMedium, color = colors.onSurfaceVariant)
-            if (count == 0) Button(add, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Adicionar figurinha")
+            Button(add, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Adicionar figurinha", textAlign = TextAlign.Center)
             }
         } else WhatsappButton(whatsapp)
     }
@@ -181,7 +186,7 @@ private fun WhatsappButton(send: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
-    var choice by remember { mutableStateOf<Boolean?>(null) }
+    var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     Button(onClick = {
         if (!checking) {
             checking = true
@@ -195,11 +200,14 @@ private fun WhatsappButton(send: (Boolean) -> Unit) {
                 if (available.size == 1) send(available.single()) else choice = available.isNotEmpty()
             }
         }
-    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !checking) {
-        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Adicionar ao WhatsApp")
+    }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !checking) {
+        if (checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        else Icon(Icons.Rounded.Add, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Adicionar ao WhatsApp", textAlign = TextAlign.Center)
     }
     when (choice) {
-        true -> AlertDialog(onDismissRequest = { choice = null }, title = { Text("Adicionar ao…") }, text = {
+        true -> AlertDialog(onDismissRequest = { choice = null }, title = { Text("Escolha o aplicativo") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 listOf(false, true).forEach { business ->
                     TextButton({ choice = null; send(business) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -209,7 +217,7 @@ private fun WhatsappButton(send: (Boolean) -> Unit) {
             }
         }, confirmButton = { TextButton({ choice = null }) { Text("Cancelar") } })
         false -> AlertDialog(onDismissRequest = { choice = null }, title = { Text("WhatsApp não encontrado") },
-            text = { Text("Instale o WhatsApp ou o WhatsApp Business neste dispositivo e tente de novo.") },
+            text = { Text("Instale o WhatsApp ou o WhatsApp Business e tente de novo.", Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton({ choice = null }) { Text("Fechar") } })
         null -> Unit
     }
@@ -220,7 +228,7 @@ private fun WhatsappButton(send: (Boolean) -> Unit) {
 private fun StickerCell(sticker: Sticker, index: Int, task: GridTask, moving: Int, marked: Boolean,
                         modifier: Modifier, open: () -> Unit, reorder: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(if (marked) 28.dp else 16.dp)
+    val shape = RoundedCornerShape(if (marked) 32.dp else 20.dp)
     val action = when (task) {
         GridTask.Browse -> "Ver figurinha"
         GridTask.Cover -> "Usar como capa"
@@ -241,7 +249,7 @@ private fun StickerCell(sticker: Sticker, index: Int, task: GridTask, moving: In
         .combinedClickable(role = Role.Button, onClickLabel = action, onClick = open,
             onLongClickLabel = "Mover figurinha", onLongClick = reorder)
         .semantics { contentDescription = label; if (task != GridTask.Browse) selected = marked }) {
-        StickerPicture(sticker, Modifier.fillMaxSize().padding(5.dp))
+        StickerPicture(sticker, Modifier.fillMaxSize().padding(7.dp))
         if (task == GridTask.Reorder) {
             Text("${index + 1}", Modifier.align(Alignment.TopStart).padding(4.dp)
                 .background(if (marked) colors.primary else colors.surfaceContainerHighest, CircleShape)
@@ -251,9 +259,9 @@ private fun StickerCell(sticker: Sticker, index: Int, task: GridTask, moving: In
             Icon(Icons.Rounded.Check, null, Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(colors.primary, CircleShape).padding(3.dp).size(16.dp), tint = colors.onPrimary)
         } else if (task == GridTask.Browse) {
-            if (sticker.favorite) Icon(Icons.Rounded.Star, null, Modifier.align(Alignment.TopEnd)
+            if (sticker.favorite) Icon(Icons.Rounded.Star, null, Modifier.align(Alignment.TopEnd).padding(5.dp)
                 .background(colors.tertiaryContainer, CircleShape).padding(4.dp).size(16.dp), tint = colors.onTertiaryContainer)
-            if (sticker.edit.sound != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.align(Alignment.BottomStart)
+            if (sticker.edit.sound != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.align(Alignment.BottomStart).padding(5.dp)
                 .background(colors.secondaryContainer, CircleShape).padding(4.dp).size(16.dp), tint = colors.onSecondaryContainer)
         }
     }
@@ -264,13 +272,15 @@ private fun StickerCell(sticker: Sticker, index: Int, task: GridTask, moving: In
 private fun EditPackDetails(pack: Pack, dismiss: () -> Unit, save: (String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(pack.name) }
     var author by rememberSaveable { mutableStateOf(pack.author) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Editar pacote", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                IconButton(dismiss) { Icon(Icons.Rounded.Close, "Cancelar") }
-            }
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 540.dp, containerColor = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Editar pacote", Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            IconButton(dismiss) { Icon(Icons.Rounded.Close, "Cancelar") }
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+            .padding(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(name, { if (it.length <= 128) name = it }, label = { Text("Nome do pacote") },
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
@@ -287,6 +297,7 @@ private fun EditPackDetails(pack: Pack, dismiss: () -> Unit, save: (String, Stri
 internal fun ConfirmPackDeletion(title: String, message: String, dismiss: () -> Unit, confirm: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) },
         text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(confirm) { Text("Excluir", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(confirm, colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.error)) { Text("Excluir") } },
         dismissButton = { TextButton(dismiss) { Text("Cancelar") } })
 }

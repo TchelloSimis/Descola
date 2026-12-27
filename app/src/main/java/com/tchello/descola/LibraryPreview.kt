@@ -13,7 +13,9 @@ import android.widget.ImageView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -28,10 +30,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,33 +64,38 @@ internal fun StickerPreview(
     val items = pack.stickers
     val pager = rememberPagerState(initialPage = initial) { items.size }
     val scope = rememberCoroutineScope()
-    val page = pager.currentPage
+    val page = pager.settledPage
+    val settled = !pager.isScrollInProgress
     val sticker = items[page]
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val many = items.size > 1
     val cover = pack.coverSticker()?.id == sticker.id
-    val largeText = LocalDensity.current.fontScale > 1.3f
+    val hasSound = sticker.edit.sound != null
     var menu by remember(sticker.id) { mutableStateOf(false) }
     var deleting by rememberSaveable(sticker.id) { mutableStateOf(false) }
     var animate by rememberSaveable { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle == Lifecycle.State.RESUMED && !pager.isScrollInProgress && !deleting && !menu
+    val active = lifecycle == Lifecycle.State.RESUMED && settled && !deleting && !menu
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceContainerHigh) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${page + 1} de ${items.size}", Modifier.weight(1f).semantics { heading() },
-                style = type.titleMedium, fontWeight = FontWeight.SemiBold)
+        sheetMaxWidth = 540.dp, containerColor = colors.surface) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${page + 1} de ${items.size}", Modifier.weight(1f).clearAndSetSemantics {
+                heading()
+                contentDescription = "Figurinha ${page + 1} de ${items.size}"
+            }, style = type.titleMedium, fontWeight = FontWeight.SemiBold)
             val scale by animateFloatAsState(if (sticker.favorite) 1.14f else 1f, spring(.6f, 800f), label = "Favorita")
-            IconToggleButton(checked = sticker.favorite, onCheckedChange = { favorite ->
+            IconToggleButton(checked = sticker.favorite, enabled = settled, onCheckedChange = { favorite ->
                 onUpdate(pack.copy(stickers = items.map { if (it.id == sticker.id) it.copy(favorite = favorite) else it }))
             }) {
                 Icon(if (sticker.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                     if (sticker.favorite) "Remover dos favoritos" else "Favoritar", Modifier.scale(scale))
             }
-            IconButton({ dismiss(); onShare(sticker) }) { Icon(Icons.Rounded.Share, "Compartilhar WebP") }
+            IconButton({ dismiss(); onShare(sticker) }, enabled = settled) {
+                Icon(Icons.Rounded.Share, if (hasSound) "Compartilhar WebP sem som" else "Compartilhar WebP")
+            }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Opções da figurinha") }
+                IconButton({ menu = true }, enabled = settled) { Icon(Icons.Rounded.MoreVert, "Opções da figurinha") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (many) {
                         DropdownMenuItem(text = { Text(if (cover) "Capa atual" else "Usar como capa") },
@@ -106,54 +117,59 @@ internal fun StickerPreview(
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val side = if (many) 80.dp else 32.dp
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(28.dp)).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
+                val side = if (many) 76.dp else 24.dp
                 HorizontalPager(state = pager, key = { items[it].id },
-                    modifier = Modifier.fillMaxWidth().height(minOf(maxWidth - side, 288.dp))) { i ->
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).height((maxWidth - side).coerceIn(96.dp, 336.dp))) { i ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         StickerPicture(items[i], Modifier.fillMaxHeight().aspectRatio(1f), full = true,
-                            playing = animate && i == page && !deleting)
+                            playing = animate && i == page && !deleting && !menu)
                     }
                 }
                 if (many) {
                     IconButton({ scope.launch { pager.animateScrollToPage(page - 1) } },
-                        Modifier.align(Alignment.CenterStart), enabled = page > 0) {
+                        Modifier.align(Alignment.CenterStart), enabled = settled && page > 0) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Figurinha anterior")
                     }
                     IconButton({ scope.launch { pager.animateScrollToPage(page + 1) } },
-                        Modifier.align(Alignment.CenterEnd), enabled = page < items.lastIndex) {
+                        Modifier.align(Alignment.CenterEnd), enabled = settled && page < items.lastIndex) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Próxima figurinha")
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(sticker.edit.emojis.joinToString("  "), style = type.titleLarge, textAlign = TextAlign.Center)
-                if (pack.animated || sticker.edit.sound != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        if (pack.animated) TextButton({ animate = !animate }, Modifier.heightIn(min = 48.dp)
-                            .then(if (largeText && sticker.edit.sound != null) Modifier.weight(1f) else Modifier)) {
-                            Icon(if (animate) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
-                            Spacer(Modifier.width(6.dp)); Text(if (animate) "Parar" else "Animar")
-                        }
-                        if (sticker.edit.sound != null) key(sticker.revision) { StickerSound(sticker, active) }
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                val stacked = maxWidth.value / LocalDensity.current.fontScale < 248f
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (sticker.edit.emojis.isNotEmpty()) {
+                        Text(sticker.edit.emojis.joinToString("  "), style = type.titleLarge, textAlign = TextAlign.Center)
                     }
-                }
-                if (largeText) {
-                    Button({ dismiss(); onEdit(sticker) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Editar") }
-                    FilledTonalButton({ dismiss(); onCopy(sticker) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Copiar para…") }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ dismiss(); onEdit(sticker) }, Modifier.weight(1f).heightIn(min = 48.dp),
+                    if (pack.animated || hasSound) {
+                        PreviewActions(stacked) { button ->
+                            if (pack.animated) TextButton({ animate = !animate }, button.heightIn(min = 48.dp)
+                                .semantics { stateDescription = if (animate) "Animação ativa" else "Animação parada" },
+                                contentPadding = PaddingValues(8.dp)) {
+                                Icon(if (animate) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (animate) "Parar" else "Animar")
+                            }
+                            if (hasSound) key(sticker.id, sticker.revision) { StickerSound(sticker, active, button) }
+                        }
+                    }
+                    PreviewActions(stacked) { button ->
+                        Button({ dismiss(); onEdit(sticker) }, button.heightIn(min = 52.dp), enabled = settled,
                             contentPadding = PaddingValues(8.dp)) {
-                            Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(8.dp)); Text("Editar")
+                            Icon(Icons.Rounded.Edit, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Editar")
                         }
-                        FilledTonalButton({ dismiss(); onCopy(sticker) }, Modifier.weight(1f).heightIn(min = 48.dp),
-                            contentPadding = PaddingValues(8.dp)) { Text("Copiar para…") }
+                        FilledTonalButton({ dismiss(); onCopy(sticker) }, button.heightIn(min = 52.dp), enabled = settled,
+                            contentPadding = PaddingValues(8.dp)) { Text("Copiar para…", textAlign = TextAlign.Center) }
                     }
+                    if (sticker.edit.description.isNotBlank()) Text(sticker.edit.description,
+                        style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
-                if (sticker.edit.description.isNotBlank()) Text(sticker.edit.description,
-                    style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
     }
@@ -169,10 +185,20 @@ internal fun StickerPreview(
     }
 }
 
+@Composable
+private fun PreviewActions(stacked: Boolean, content: @Composable (Modifier) -> Unit) {
+    if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        content(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        content(Modifier.weight(1f))
+    }
+}
+
 // Decode one frame per thumbnail. Only the open preview owns a running animation.
 @Composable
 internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean = false, playing: Boolean = false) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     key(sticker.revision, full) {
         val picture by produceState<Result<Drawable>?>(null) {
             value = withContext(Dispatchers.IO) {
@@ -180,7 +206,7 @@ internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean 
                     val source = ImageDecoder.createSource(File(assetsFor(context, sticker), "sticker.webp"))
                     if (full) ImageDecoder.decodeDrawable(source) else {
                         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ -> decoder.setTargetSampleSize(2) }
-                        BitmapDrawable(context.resources, bitmap)
+                        bitmap.toDrawable(resources)
                     }
                 }
             }
@@ -206,7 +232,7 @@ internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean 
 }
 
 @Composable
-private fun StickerSound(sticker: Sticker, active: Boolean) {
+private fun StickerSound(sticker: Sticker, active: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -238,11 +264,18 @@ private fun StickerSound(sticker: Sticker, active: Boolean) {
             audio?.abandonAudioFocusRequest(focus)
         }
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton({ failed = false; playing = !playing }, Modifier.heightIn(min = 48.dp), enabled = active) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        TextButton({ failed = false; playing = !playing }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = active, contentPadding = PaddingValues(8.dp),
+            colors = ButtonDefaults.textButtonColors(
+                containerColor = if (playing) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                contentColor = if (playing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+            )) {
             Icon(if (playing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null)
-            Spacer(Modifier.width(6.dp)); Text(if (playing) "Parar som" else "Ouvir")
+            Spacer(Modifier.width(6.dp))
+            Text(if (playing) "Parar som" else "Ouvir som", textAlign = TextAlign.Center)
         }
-        if (failed) Text("Falha ao tocar o som", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (failed) Text("Falha ao tocar o som", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
     }
 }

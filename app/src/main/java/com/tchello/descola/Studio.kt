@@ -74,7 +74,13 @@ internal class Studio(private val app: Application) : AndroidViewModel(app) {
     val type get() = project?.work?.animated ?: active?.animated ?: animated
     val destinations get() = shelf.packs.filter { it.animated == type && it.stickers.size < 30 && it.id != opened }
 
-    init { start() }
+    val updates = AppUpdates.forApp(app)
+
+    init {
+        start()
+        updates.check()
+    }
+
     fun start() = runJob("Abrindo pacotes…") {
         val s = store.load()
         val p = s.session?.let { store.recover(it) }
@@ -119,7 +125,7 @@ internal class Studio(private val app: Application) : AndroidViewModel(app) {
         val edge = if (opts.edge) 8f else 0f
         val moving = if (shared) null else animated
         sheet = Sheet.NONE
-        runJob("Abrindo imagem…") {
+        runJob("Abrindo mídia…") {
             val p = store.begin(dest, moving, opts.auto && !blank, edge, sticker,
                 base = if (blank) Edit(animateLayers = true, look = Look(outline = 0f)) else null) { source ->
                 when {

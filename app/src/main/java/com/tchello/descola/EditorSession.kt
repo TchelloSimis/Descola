@@ -51,8 +51,17 @@ internal class EditorSession(val work: Work) {
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
     var playing by mutableStateOf(work.animated)
+    var presenting by mutableStateOf(false)
+    @Volatile var playback: PreviewBuffer? = null
+    val sequence get() = presenting && playing && !busy && live == null
+    val mode get() = when {
+        original -> PreviewMode.Original
+        tool == Tool.Cut -> PreviewMode.Mask
+        else -> PreviewMode.Result
+    }
     var time by mutableIntStateOf(0)
     var preview by mutableStateOf<ImageBitmap?>(null)
+    val hasPreview by derivedStateOf(structuralEqualityPolicy()) { preview != null }
     var problem by mutableStateOf<String?>(null)
     var warning by mutableStateOf<String?>(null)
     var retry by mutableIntStateOf(0)
@@ -114,7 +123,7 @@ internal class EditorSession(val work: Work) {
     }
 }
 
-private data class Request(val edit: Edit, val ms: Int, val raw: Boolean, val cut: Boolean,
+private data class Request(val edit: Edit, val ms: Int?, val mode: PreviewMode,
                            val predict: Boolean, val fit: Boolean)
 
 internal suspend fun EditorSession.recoverableEdits() {
@@ -167,70 +176,90 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
             if (work.maskFile.isFile) alpha = BitmapFactory.decodeFile(work.maskFile.path)
             if (alpha == null && edit.mask.auto) withContext(Dispatchers.Main.immediate) { predicting = true }
             snapshotFlow {
-                Request(edit, time, original, tool == Tool.Cut, predicting, fitting)
+                // The display clock reads prepared images directly. Advancing the
+                // playhead must not keep seeking a long GOP or restarting inference.
+                Request(edit, if (sequence) null else time, mode, predicting, fitting)
             }.conflate().collect { r ->
                 try {
-                    val ms = if (work.sourceMs > 0) sourceTime(r.edit.motion, r.ms, work.sourceMs) else 0
-                    val input = if (frameMs == ms && raw != null) checkNotNull(raw) else frames.frame(ms).also {
-                        raw?.recycle(); raw = it; frameMs = ms
+                    if (playback?.matches(r.edit, r.mode) == false) playback = null
+                    val motion = r.edit.motion
+                    val buffer = if (r.ms != null) null else {
+                        playback ?: PreviewBuffer(r.edit, r.mode).also { playback = it }
                     }
-                    if (r.predict) {
-                        if (!predicting) return@collect
-                        if (alpha == null) {
-                            if (preview == null) {
-                                val first = checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false)).asImageBitmap()
-                                withContext(Dispatchers.Main.immediate) { preview = first }
-                            }
-                            try { alpha = predict(context, input, work) }
-                            catch (e: CancellationException) { throw e }
-                            catch (_: Exception) {
-                                withContext(Dispatchers.Main.immediate) {
-                                    autoFailed()
-                                    warning = "O recorte automático falhou. Use o pincel ou tente de novo."
+                    val count = frameCount(motion)
+                    val start = motion.previewIndex(time, count)
+                    for (i in 0 until (if (buffer == null) 1 else count)) {
+                        currentCoroutineContext().ensureActive()
+                        val index = (start + i) % count
+                        if (buffer != null) {
+                            if (!sequence || !buffer.matches(edit, mode)) break
+                            if (buffer[index] != null) continue
+                        }
+                        val at = r.ms ?: (index * motion.durationMs / count)
+                        val ms = sourceTime(motion, at, work.sourceMs)
+                        val input = if (frameMs == ms && raw != null) checkNotNull(raw) else frames.frame(ms).also {
+                            raw?.recycle(); raw = it; frameMs = ms
+                        }
+                        if (r.predict) {
+                            if (!predicting) return@collect
+                            if (alpha == null) {
+                                if (preview == null) {
+                                    val first = checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false)).asImageBitmap()
+                                    withContext(Dispatchers.Main.immediate) { preview = first }
                                 }
-                                return@collect
+                                try { alpha = predict(context, input, work) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) {
+                                    withContext(Dispatchers.Main.immediate) {
+                                        autoFailed()
+                                        warning = "O recorte automático falhou. Use o pincel ou tente de novo."
+                                    }
+                                    return@collect
+                                }
                             }
-                        }
-                        withContext(Dispatchers.Main.immediate) {
-                            predicting = false
-                            if (!edit.mask.auto) commit(edit.copy(mask = edit.mask.copy(auto = true)))
-                        }
-                        return@collect
-                    }
-                    val dynamic = !r.raw && work.animated && work.sourceMs > 0 && r.edit.mask.auto && r.edit.mask.perFrame
-                    val matte = if (dynamic && alpha != null) FrameMasks.mask(context, work, ms, input, checkNotNull(alpha)) else alpha
-                    try {
-                        if (r.fit) {
-                            if (!fitting) return@collect
-                            val cutout = Art.mask(input, r.edit.mask, matte)
-                            val fit = try { Art.fitCutout(cutout) } finally { cutout.recycle() }
                             withContext(Dispatchers.Main.immediate) {
-                                fitting = false
-                                commit(edit.copy(transform = fit.copy(crop = edit.transform.crop)))
+                                predicting = false
+                                if (!edit.mask.auto) commit(edit.copy(mask = edit.mask.copy(auto = true)))
                             }
                             return@collect
                         }
-                        val output = when {
-                            r.raw -> checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false))
-                            r.cut -> {
-                                // Keep the removed area faintly visible for precise restoration.
+                        val dynamic = r.mode != PreviewMode.Original && work.animated && work.sourceMs > 0 && r.edit.mask.auto && r.edit.mask.perFrame
+                        val matte = if (dynamic && alpha != null) FrameMasks.mask(context, work, ms, input, checkNotNull(alpha), r.edit.mask.detailed) else alpha
+                        try {
+                            if (r.fit) {
+                                if (!fitting) return@collect
                                 val cutout = Art.mask(input, r.edit.mask, matte)
-                                val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-                                Canvas(bitmap).apply {
-                                    drawBitmap(input, 0f, 0f, Paint().apply { this.alpha = 45 })
-                                    drawBitmap(cutout, 0f, 0f, null)
+                                val fit = try { Art.fitCutout(cutout) } finally { cutout.recycle() }
+                                withContext(Dispatchers.Main.immediate) {
+                                    fitting = false
+                                    commit(edit.copy(transform = fit.copy(crop = edit.transform.crop)))
                                 }
-                                cutout.recycle()
-                                bitmap
+                                return@collect
                             }
-                            else -> applyFilters(Art.render(input, r.edit, matte, r.ms), r.edit, r.ms) { prior ->
-                                composite(context, work, frames, r.edit, alpha, prior)
+                            val output = when (r.mode) {
+                                PreviewMode.Original -> checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false))
+                                PreviewMode.Mask -> {
+                                    // Keep the removed area faintly visible for precise restoration.
+                                    val cutout = Art.mask(input, r.edit.mask, matte)
+                                    val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                                    Canvas(bitmap).apply {
+                                        drawBitmap(input, 0f, 0f, Paint().apply { this.alpha = 45 })
+                                        drawBitmap(cutout, 0f, 0f, null)
+                                    }
+                                    cutout.recycle()
+                                    bitmap
+                                }
+                                PreviewMode.Result -> applyFilters(Art.render(input, r.edit, matte, at, frames.outline), r.edit, at) { prior ->
+                                    composite(context, work, frames, r.edit, alpha, prior)
+                                }
                             }
+                            if (buffer == null) {
+                                val image = output.asImageBitmap()
+                                withContext(Dispatchers.Main.immediate) { preview = image; problem = null }
+                            } else buffer.put(index, output)
+                        } finally {
+                            if (matte !== alpha) matte?.recycle()
                         }
-                        val image = output.asImageBitmap()
-                        withContext(Dispatchers.Main.immediate) { preview = image; problem = null }
-                    } finally {
-                        if (matte !== alpha) matte?.recycle()
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
@@ -250,5 +279,5 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
             predicting = false
             problem = "Não foi possível abrir a mídia."
         }
-    } finally { raw?.recycle(); alpha?.recycle() }
+    } finally { playback = null; raw?.recycle(); alpha?.recycle() }
 }

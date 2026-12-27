@@ -25,8 +25,17 @@ class StudioTest {
     }
     private val store = Store(app)
     @After fun clean() { temp.deleteRecursively() }
-    private fun drawing(i: Int) = store.begin(null, false, false, 8f) { dst ->
-        app.assets.open("drawings/$i.png").use { it.copyBounded(dst) }
+    private fun java.io.InputStream.countBytes(): Long {
+        val buffer = ByteArray(8192)
+        var size = 0L
+        while (true) {
+            val n = read(buffer)
+            if (n < 0) return size
+            size += n
+        }
+    }
+    private fun photo() = store.begin(null, false, false, 8f) { dst ->
+        instrumentation.context.assets.open("coffee.jpg").use { it.copyBounded(dst) }
     }
 
     @Test fun photoMaskSurvivesLocalCorrectionsAndReopening() {
@@ -54,11 +63,11 @@ class StudioTest {
         val archive = ByteArrayOutputStream().also { backup(app, saved, it) }.toByteArray()
         assertTrue(runCatching { restore(app, store, archive.copyOf(archive.size / 2).inputStream()) {} }.isFailure)
         val bytes = java.util.zip.ZipInputStream(archive.inputStream()).use { zip ->
-            generateSequence { zip.nextEntry }.sumOf { zip.readBytes().size.toLong() }
+            generateSequence { zip.nextEntry }.sumOf { zip.countBytes() }
         }
         assertTrue(runCatching { restore(app, store, archive.inputStream(), bytes - 1) {} }.exceptionOrNull() is IllegalArgumentException)
         assertEquals(saved, store.load().packs.single())
-        val fresh = drawing(2)
+        val fresh = photo()
         assertEquals(fresh.session, store.discard(again.session.id).session)
         val (restored, id) = restore(app, store, archive.inputStream(), bytes) {
             // A second library window may start while the new revision is still unlisted.
@@ -70,7 +79,7 @@ class StudioTest {
     }
 
     @Test fun intensitiesChangePixelsAndTemporalReadsAreRepeatable() {
-        val raw = Frames(drawing(2).work.source).use { it.frame(0) }
+        val raw = Frames(photo().work.source).use { it.frame(0) }
         fun render(key: String, amount: Int, ms: Int = 440): Bitmap {
             val edit = Edit(motion = Motion("swing"), fx = listOf(FilterStep(key, amount)))
             return applyFilters(Art.render(raw, edit, null, ms), edit, ms) { Art.render(raw, edit, null, it) }
@@ -95,8 +104,10 @@ class StudioTest {
     }
 
     @Test fun animatedStickerAndSoundDecode() {
-        val p = drawing(1)
-        val work = p.work.copy(animated = true)
+        // Two seconds of camera motion, H.264 with inter-frame prediction at 30 fps.
+        val work = store.begin(null, true, false, 8f) { dst ->
+            instrumentation.context.assets.open("pan.mp4").use { it.copyBounded(dst) }
+        }.work
         val wav = File(work.dir, "noise.wav")
         // 0.5 s of deterministic, low-level test noise.
         val b = ByteBuffer.allocate(48044).order(ByteOrder.LITTLE_ENDIAN)
@@ -104,12 +115,24 @@ class StudioTest {
             .putShort(1).putShort(1).putInt(48000).putInt(96000).putShort(2).putShort(16)
             .put("data".toByteArray()).putInt(48000)
         val rng = java.util.Random(1); repeat(24000) { b.putShort((rng.nextInt(4096) - 2048).toShort()) }; wav.writeBytes(b.array())
-        val edit = Edit(motion = Motion("swing", durationMs = 700), sound = Sound(wav.name, durationMs=400),
+        val edit = work.initial.copy(sound = Sound(wav.name, durationMs=400),
             fx = listOf(FilterStep("mosh", 92, end = 45)))
         val out = assetsFor(app, store.render(work, edit) {})
         val image = WhatsAsset.ANIMATED.checkedFile(out, "Teste"); assertTrue(image.length() in 1..500000)
         val decoded = ImageDecoder.decodeDrawable(ImageDecoder.createSource(image))
         assertTrue(decoded is AnimatedImageDrawable); assertEquals(512, decoded.intrinsicWidth)
+        // Count actual ANMF samples, not the requested rate or a playback clock.
+        val data = ByteBuffer.wrap(image.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        var pos = 12; var count = 0; var length = 0
+        while (pos < data.limit()) {
+            val size = data.getInt(pos + 4)
+            if (data.getInt(pos) == 0x464d4e41) {
+                count++; length += data.getInt(pos + 20) and 0xffffff
+            }
+            pos += 8 + size + (size and 1)
+        }
+        assertTrue(count in 48..60); assertEquals(2000, length)
+        Frames(image).use { assertFalse(it.frame(0).sameAs(it.frame(1200))) }
         val clip = WhatsAsset.SOUND.checkedFile(out, "Teste"); assertTrue(clip.length() in 1..256000)
         val player = android.media.MediaPlayer()
         try { player.setDataSource(clip.path); player.prepare(); assertTrue(player.duration in 300..550) } finally { player.release() }
@@ -118,7 +141,7 @@ class StudioTest {
     @Test fun onlyExplicitlyPublishedValidPacksAreAvailable() {
         var pack = Pack(name="Bichos", author="Ana", animated=false)
         for (i in 1..3) {
-            val p = drawing(i); pack = store.save(p, p.work.initial, pack) {}.packs.single()
+            val p = photo(); pack = store.save(p, p.work.initial.copy(texts = listOf(Caption("$i"))), pack) {}.packs.single()
             if (i < 3) assertTrue(runCatching { store.publish(pack) }.isFailure)
         }
         assertTrue(published(app).isEmpty())
@@ -130,7 +153,7 @@ class StudioTest {
             assertEquals(3, cursor.count); cursor.getColumnIndexOrThrow("sticker_sound_file_name")
             assertTrue(cursor.moveToFirst()); val file = cursor.getString(cursor.getColumnIndexOrThrow("sticker_file_name"))
             provider.openAssetFile(Uri.parse("$base/stickers_asset/${pack.id}/$file"), "r")!!.use { handle ->
-                assertTrue(handle.createInputStream().use { it.readBytes() }.size in 1..100000)
+                assertTrue(handle.createInputStream().use { it.countBytes() } in 1L..100000L)
             }
         }
         val source = Uri.parse("$base/stickers_asset/${pack.id}/source")

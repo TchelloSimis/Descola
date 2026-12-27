@@ -3,6 +3,7 @@ local.properties
 .kotlin/
 .idea/
 **/build/
+**/.cxx/
 *.jks
 *.keystore
 *.apk

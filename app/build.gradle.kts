@@ -6,17 +6,24 @@ plugins {
 android {
     namespace = "com.tchello.descola"
     compileSdk = 36
+    ndkVersion = "27.1.12297006"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     defaultConfig {
         applicationId = "com.tchello.descola"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+        externalNativeBuild { cmake {
+            arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            targets += "sticker"
+        } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     testBuildType = "release"
     buildFeatures { compose = true; buildConfig = true }
+    androidResources { noCompress += "onnx" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs.useLegacyPackaging = true }

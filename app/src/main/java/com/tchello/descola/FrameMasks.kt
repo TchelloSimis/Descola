@@ -12,11 +12,11 @@ internal object FrameMasks {
     private const val MAX_BYTES = 24L * 1024 * 1024
 
     @Synchronized
-    fun mask(context: Context, work: Work, sourceMs: Int, input: Bitmap, fallback: Bitmap): Bitmap {
+    fun mask(context: Context, work: Work, sourceMs: Int, input: Bitmap, fallback: Bitmap, detailed: Boolean): Bitmap {
         val cache = File(work.dir, "mattes")
-        val target = File(cache, "$sourceMs.png")
+        val target = File(cache, if (detailed) "full-$sourceMs.png" else "$sourceMs.png")
         if (target.isFile) BitmapFactory.decodeFile(target.path)?.let { return it }
-        val result = try { Cutout.predict(context, input) } catch (_: IllegalArgumentException) {
+        val result = try { Cutout.predictFrame(context, input, detailed) } catch (_: IllegalArgumentException) {
             // On a completely flat frame the model has no subject. Keep the reference.
             return fallback
         }
@@ -28,9 +28,9 @@ internal object FrameMasks {
                     if (done && temp.renameTo(target)) {
                         val entries = cache.listFiles().orEmpty()
                         var used = entries.sumOf { it.length() }
-                        if (used > MAX_BYTES || entries.size > 256) {
+                        if (used > MAX_BYTES || entries.size > 300) {
                             for ((i, file) in entries.sortedBy { it.lastModified() }.withIndex()) {
-                                if (used <= MAX_BYTES && entries.size - i <= 256) break
+                                if (used <= MAX_BYTES && entries.size - i <= 300) break
                                 val bytes = file.length()
                                 if (file.delete()) used -= bytes
                             }

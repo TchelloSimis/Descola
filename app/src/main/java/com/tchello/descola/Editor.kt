@@ -60,22 +60,29 @@ fun Editor(work: Work, onSave: (Edit) -> Unit, onCancel: () -> Unit): Unit = key
         s.warning?.let { s.messages.showSnackbar(it); s.warning = null }
     }
     val m = s.edit.motion
-    val running = s.playing && !s.busy && s.preview != null
+    val running = s.playing && !s.busy && s.hasPreview
     LaunchedEffect(running, m.durationMs, m.fps, lifecycle) {
         if (running) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val origin = withFrameMillis { it } - s.time
             val count = frameCount(m)
-            var last = -1L
-            while (isActive) {
-                withFrameMillis { now ->
-                    val elapsed = (now - origin) % m.durationMs
-                    val frame = elapsed * count / m.durationMs
-                    if (frame != last) {
-                        s.time = (frame * m.durationMs / count).toInt()
-                        last = frame
+            var origin = withFrameMillis { it } - s.time
+            var last = -1
+            s.presenting = true
+            try {
+                while (isActive) withFrameMillis { now ->
+                    val elapsed = (now - origin).coerceAtLeast(0) % m.durationMs
+                    val index = m.previewIndex(elapsed.toInt(), count)
+                    val image = if (s.sequence) s.playback?.takeIf { it.matches(s.edit, s.mode) }?.get(index) else null
+                    if (s.sequence && image == null) {
+                        // Don't race the playhead ahead of slow effects or segmentation.
+                        origin = now - s.time
+                        last = -1
+                    } else if (index != last || (image != null && s.preview !== image)) {
+                        if (image != null) s.preview = image
+                        s.time = index * m.durationMs / count
+                        last = index
                     }
                 }
-            }
+            } finally { s.presenting = false }
         }
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -114,7 +121,7 @@ fun Editor(work: Work, onSave: (Edit) -> Unit, onCancel: () -> Unit): Unit = key
 
 @Composable
 private fun EditorBar(s: EditorSession, close: () -> Unit, save: () -> Unit) {
-    val ready = !s.busy && s.preview != null && s.problem == null
+    val ready = !s.busy && s.hasPreview && s.problem == null
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(enabled = !s.audioPending, onClick = close) { Icon(Icons.Rounded.Close, "Fechar editor") }
@@ -147,7 +154,15 @@ private fun Stage(s: EditorSession, modifier: Modifier) {
 private fun Transport(s: EditorSession) {
     val m = s.edit.motion
     val animated = s.work.animated
-    val ms = if (animated) s.time else m.startMs
+    // Don't remeasure the slider and its label on every video frame. Keep
+    // the precise playhead for the canvas, scrubbing and paused edits.
+    val ms by remember(s) { derivedStateOf {
+        when {
+            !animated -> s.edit.motion.startMs
+            s.playing -> s.time / 100 * 100
+            else -> s.time
+        }
+    } }
     val end = if (animated) m.durationMs else s.work.sourceMs
     Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (animated) {
@@ -234,7 +249,7 @@ private fun Controls(s: EditorSession, cap: Dp, side: Boolean, modifier: Modifie
     val shape = if (side) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     Surface(modifier.heightIn(max = max).animateContentSize(), shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        if (s.preview == null) Spacer(Modifier.height(172.dp))
+        if (!s.hasPreview) Spacer(Modifier.height(172.dp))
         else if (tool == null) ToolGrid(s) else key(tool) {
             val scroll = rememberScrollState()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

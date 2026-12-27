@@ -30,11 +30,11 @@ internal fun validateFilters(steps: List<FilterStep>, animated: Boolean) {
 }
 
 // The temporal reference is a pure function of the requested timestamp, not the last frame
-// played. Scrubbing, dropped previews and the encoder's frame-rate retries stay reproducible.
+// played. Scrubbing and dropped previews stay reproducible.
 internal fun applyFilters(image: Bitmap, edit: Edit, timeMs: Int, count: Int = frameCount(edit.motion),
                           reference: (Int) -> Bitmap): Bitmap {
     if (edit.fx.isEmpty()) return image
-    // Last visible sample, including when the WebP size budget lowers the frame count.
+    // Normalize ramps against the final visible sample, not the end of the clip.
     val lastFrameMs = (count - 1) * edit.motion.durationMs / count
     for ((index, step) in edit.fx.withIndex()) {
         val strength = step.strength(timeMs, lastFrameMs)
@@ -44,8 +44,12 @@ internal fun applyFilters(image: Bitmap, edit: Edit, timeMs: Int, count: Int = f
             continue
         }
         val m = edit.motion
-        val lag = (m.durationMs / frameCount(m)).coerceAtLeast(1) * (1 + strength / 30)
-        val priorTime = Math.floorMod(timeMs - lag.coerceAtMost(m.durationMs / 2), m.durationMs)
+        // Sample the same time grid as the main stream. Subtracting truncated
+        // milliseconds misses cached frames at fractional intervals (e.g. 30 fps).
+        val samples = frameCount(m)
+        val indexNow = (timeMs * samples + m.durationMs / 2) / m.durationMs
+        val lag = (1 + strength / 30).coerceAtMost(samples / 2)
+        val priorTime = Math.floorMod(indexNow - lag, samples) * m.durationMs / samples
         val prior = reference(priorTime)
         try {
             for (i in 0 until index) {
@@ -65,8 +69,8 @@ internal fun composite(context: Context, work: Work, frames: Frames, edit: Edit,
     val raw = frames.frame(sourceMs)
     try {
         val matte = if (mask != null && edit.mask.auto && work.animated && work.sourceMs > 0 && edit.mask.perFrame)
-            FrameMasks.mask(context, work, sourceMs, raw, mask) else mask
-        try { return Art.render(raw, edit, matte, ms) }
+            FrameMasks.mask(context, work, sourceMs, raw, mask, edit.mask.detailed) else mask
+        try { return Art.render(raw, edit, matte, ms, frames.outline) }
         finally { if (matte !== mask) matte?.recycle() }
     } finally { raw.recycle() }
 }

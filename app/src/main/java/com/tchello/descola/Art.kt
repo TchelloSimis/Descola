@@ -99,7 +99,7 @@ object Art {
             (CENTER - (top + bottom) * .5f) * scale)
     }
 
-    fun render(raw: Bitmap, edit: Edit, autoMask: Bitmap?, timeMs: Int = 0): Bitmap {
+    internal fun render(raw: Bitmap, edit: Edit, autoMask: Bitmap?, timeMs: Int = 0, outline: OutlineCache? = null): Bitmap {
         val look = edit.look
         val t = edit.transform
         val border = if (Color.alpha(look.outlineColor) == 0) 0f else look.outline.coerceIn(0f, 128f)
@@ -128,7 +128,7 @@ object Art {
         } finally {
             if (source !== raw) source.recycle()
         }
-        addOutline(subject, border, look.outlineColor)
+        addOutline(subject, border, look.outlineColor, outline)
         val result = if (Color.alpha(look.background) == 0 && look.shadow <= 0f) subject else {
             val composite = frame()
             try {

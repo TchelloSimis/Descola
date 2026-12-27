@@ -9,18 +9,34 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** A round offset from the actual foreground, holes included. Distances are squared, so
- *  the horizontal and vertical passes give a disk, not a box or a polygon of bitmap copies.
- *  Only project a seed until a nearer one takes over, and never farther than the stroke. */
-internal fun addOutline(subject: Bitmap, radius: Float, color: Int) {
+/** A video usually changes colour without changing its silhouette. This cache is
+ * scoped to one media reader and compares alpha bytes, not just image bounds. */
+internal class OutlineCache {
+    private var radius = -1f
+    private var previous: ByteArray? = null
+    private var expanded: ByteArray? = null
+
+    fun outline(pixels: ByteArray, stride: Int, height: Int, edge: Float): ByteArray {
+        if (radius == edge && pixels.contentEquals(previous)) return checkNotNull(expanded)
+        val result = pixels.copyOf()
+        expand(result, stride, height, edge)
+        previous = pixels
+        expanded = result
+        radius = edge
+        return result
+    }
+}
+
+internal fun addOutline(subject: Bitmap, radius: Float, color: Int, cache: OutlineCache?) {
     if (radius <= 0f || color ushr 24 == 0) return
     val mask = Bitmap.createBitmap(subject.width, subject.height, Bitmap.Config.ALPHA_8)
     try {
         Canvas(mask).drawBitmap(subject, 0f, 0f, null)
         val pixels = ByteArray(mask.byteCount)
         mask.copyPixelsToBuffer(ByteBuffer.wrap(pixels))
-        expand(pixels, mask.rowBytes, mask.height, radius)
-        mask.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+        val expanded = cache?.outline(pixels, mask.rowBytes, mask.height, radius)
+            ?: pixels.also { expand(it, mask.rowBytes, mask.height, radius) }
+        mask.copyPixelsFromBuffer(ByteBuffer.wrap(expanded))
         Canvas(subject).drawBitmap(mask, 0f, 0f, Paint().apply {
             this.color = color
             blendMode = BlendMode.DST_OVER
@@ -30,6 +46,9 @@ internal fun addOutline(subject: Bitmap, radius: Float, color: Int) {
     }
 }
 
+/** A round offset from the actual foreground, holes included. Distances are squared, so
+ *  the horizontal and vertical passes give a disk, not a box or a polygon of bitmap copies.
+ *  Only project a seed until a nearer one takes over, and never farther than the stroke. */
 private fun expand(alpha: ByteArray, w: Int, h: Int, radius: Float) {
     val range = ceil(radius).toInt()
     val far = (range + 1) * (range + 1)

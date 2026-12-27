@@ -29,7 +29,7 @@ data class Look(val brightness: Float = 0f, val contrast: Float = 1f, val satura
     val shadow: Float = 0f, val background: Int = 0)
 
 data class Mask(val auto: Boolean = false, val perFrame: Boolean = false, val inverted: Boolean = false, val softness: Float = 0f,
-    val threshold: Float = 0.5f, val strokes: List<Stroke> = emptyList())
+    val threshold: Float = 0.5f, val strokes: List<Stroke> = emptyList(), val detailed: Boolean = false)
 
 data class Stroke(val points: List<Pt>, val size: Float, val color: Int = -1, val erase: Boolean = false,
     val hardness: Float = 1f, val lasso: Boolean = false)
@@ -42,7 +42,7 @@ data class Caption(val text: String, val x: Float = 256f, val y: Float = 384f, v
 
 data class Motion(val effect: String = "none", val startMs: Int = 0, val durationMs: Int = 1800,
     val speed: Float = 1f, val reverse: Boolean = false, val bounce: Boolean = false,
-    val fps: Int = 12, val intensity: Float = 1f)
+    val fps: Int = 24, val intensity: Float = 1f)
 
 data class Sound(val file: String, val startMs: Int = 0, val durationMs: Int = 2500,
     val volume: Float = 1f, val fadeIn: Boolean = false, val fadeOut: Boolean = false)

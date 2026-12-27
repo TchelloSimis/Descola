@@ -15,7 +15,7 @@ import kotlinx.coroutines.channels.Channel
 import java.io.File
 import java.io.IOException
 
-internal enum class Sheet { NONE, SOURCE, ART, NEW, TARGET, ARCHIVE }
+internal enum class Sheet { NONE, SOURCE, NEW, TARGET, ARCHIVE }
 
 internal enum class PublicationResult(val message: String? = null) {
     ACCEPTED,
@@ -113,25 +113,25 @@ internal class Studio(private val app: Application) : AndroidViewModel(app) {
         opened = null
         begin(uri = uri, shared = true)
     }
-    fun begin(uri: Uri? = null, art: Int? = null, sticker: Sticker? = null, camera: File? = null, shared: Boolean = false) {
+    fun begin(uri: Uri? = null, blank: Boolean = false, sticker: Sticker? = null, camera: File? = null, shared: Boolean = false) {
         val dest = active
         val opts = options
         val edge = if (opts.edge) 8f else 0f
         val moving = if (shared) null else animated
         sheet = Sheet.NONE
         runJob("Abrindo imagem…") {
-            val p = store.begin(dest, moving, opts.auto && art == null, edge, sticker,
-                base = if (art == 0) Edit(animateLayers = true, look = Look(outline = 0f)) else null) { source ->
+            val p = store.begin(dest, moving, opts.auto && !blank, edge, sticker,
+                base = if (blank) Edit(animateLayers = true, look = Look(outline = 0f)) else null) { source ->
                 when {
                     camera != null -> try { camera.inputStream().use { it.copyBounded(source) } } finally { camera.delete() }
                     uri != null -> {
                         require(uri.scheme == "content")
                         requireNotNull(app.contentResolver.openInputStream(uri)).use { it.copyBounded(source) }
                     }
-                    art == 0 -> Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).let { blank ->
-                        source.outputStream().use { check(blank.compress(Bitmap.CompressFormat.PNG, 100, it)) }; blank.recycle()
+                    blank -> Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).let { bitmap ->
+                        try { source.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+                        finally { bitmap.recycle() }
                     }
-                    art != null -> app.assets.open("drawings/$art.png").use { it.copyBounded(source) }
                     else -> error("Missing source")
                 }
             }

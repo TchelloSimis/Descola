@@ -105,7 +105,7 @@ private fun Edit.checked(animated: Boolean): Edit {
     require(look.brightness in -1f..1f && look.warmth in -1f..1f && look.contrast in 0f..2f && look.saturation in 0f..2f)
     require(transform.scale in .1f..6f && transform.dx in -1700f..1700f && transform.dy in -1700f..1700f &&
         transform.rotation in -180f..180f && transform.crop in setOf("none", "circle", "square", "round", "heart"))
-    require(motion.durationMs in 100..10000 && motion.fps in 3..24 && motion.startMs >= 0 &&
+    require(motion.durationMs in 100..10000 && motion.fps in 3..30 && motion.startMs >= 0 &&
         motion.speed in .25f..3f && motion.intensity in .1f..2f &&
         motion.effect in setOf("none", "pulse", "swing", "jump", "spin", "shake", "zoom"))
     val audio = sound ?: return this

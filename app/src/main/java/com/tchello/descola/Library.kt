@@ -1,8 +1,6 @@
 package com.tchello.descola
 
-import android.graphics.ImageDecoder
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,11 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -34,8 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
@@ -137,8 +129,6 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
             if (packs.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(top = headroom), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyCollection()
-                        Spacer(Modifier.height(28.dp))
                         Button({ query = ""; onNew() }, Modifier.heightIn(min = 56.dp)) {
                             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo pacote")
                         }
@@ -199,23 +189,6 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyCollection() {
-    val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    val illustration by produceState<ImageBitmap?>(null, context) {
-        value = withContext(Dispatchers.IO) {
-            val source = ImageDecoder.createSource(context.assets, "drawings/3.png")
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ -> decoder.setTargetSampleSize(2) }.asImageBitmap()
-        }
-    }
-    Box(Modifier.size(180.dp), Alignment.Center) {
-        Box(Modifier.size(146.dp).rotate(9f).background(colors.tertiaryContainer, packCoverShape))
-        Box(Modifier.size(146.dp).rotate(-7f).background(colors.primaryContainer, packCoverShape))
-        illustration?.let { Image(it, null, Modifier.fillMaxSize()) }
     }
 }
 

@@ -152,6 +152,9 @@ internal fun BrushPanel(s: EditorSession, cut: Boolean) {
         if (mask.auto && s.work.animated && s.work.sourceMs > 0) Strip {
             Option("Fixa", !mask.perFrame) { s.commit(e.copy(mask = mask.copy(perFrame = false))) }
             Option("Por quadro", mask.perFrame) { s.commit(e.copy(mask = mask.copy(perFrame = true))) }
+            if (mask.perFrame) Option("Mais detalhes", mask.detailed) {
+                s.commit(e.copy(mask = mask.copy(detailed = !mask.detailed)))
+            }
         }
     }
     Strip {
@@ -264,5 +267,5 @@ internal fun MotionPanel(s: EditorSession) {
         }
     }
     if (m.effect != "none") s.Adjust("Intensidade", m.intensity, .1f..2f, percent(m.intensity)) { e.copy(motion = m.copy(intensity = it)) }
-    s.Adjust("Quadros/s", m.fps.toFloat(), 3f..24f) { e.copy(motion = m.copy(fps = it.roundToInt())) }
+    s.Adjust("Quadros/s", m.fps.toFloat(), 3f..30f) { e.copy(motion = m.copy(fps = it.roundToInt())) }
 }

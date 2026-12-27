@@ -17,6 +17,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -93,8 +97,8 @@ private fun EditorSession.paint(stroke: Stroke, cut: Boolean) {
 }
 
 private fun Modifier.gestures(s: EditorSession, trace: (Stroke?) -> Unit) =
-    pointerInput(s, s.tool, s.busy, s.original, s.preview == null) {
-        if (s.busy || s.preview == null) return@pointerInput
+    pointerInput(s, s.tool, s.busy, s.original, !s.hasPreview) {
+        if (s.busy || !s.hasPreview) return@pointerInput
         awaitEachGesture {
             val first = awaitFirstDown()
             first.consume()
@@ -211,15 +215,13 @@ internal fun Artwork(s: EditorSession, modifier: Modifier) {
         Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().semantics { contentDescription = spoken }.gestures(s) { trace = it }
                 .drawWithCache {
-                    val tile = size.width / 24f
-                    val checks = Path().apply {
-                        for (y in 0..23) for (x in (y % 2)..23 step 2)
-                            addRect(Rect(x * tile, y * tile, (x + 1) * tile, (y + 1) * tile))
-                    }
-                    onDrawBehind {
-                        drawRect(colors.surfaceContainer)
-                        drawPath(checks, colors.onSurface.copy(alpha = .045f))
-                    }
+                    val base = colors.surfaceContainer
+                    val tile = colors.onSurface.copy(alpha = .045f).compositeOver(base)
+                    val pixels = IntArray(24 * 24) { i -> if ((i + i / 24) % 2 == 0) tile.toArgb() else base.toArgb() }
+                    val checks = android.graphics.Bitmap.createBitmap(pixels, 24, 24,
+                        android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+                    val bounds = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    onDrawBehind { drawImage(checks, dstSize = bounds, filterQuality = FilterQuality.None) }
                 }) {
                 val image = s.preview ?: return@Canvas
                 val unit = size.width / 512f
@@ -258,7 +260,7 @@ internal fun Artwork(s: EditorSession, modifier: Modifier) {
                     Text(s.problem.orEmpty(), color = colors.error)
                     TextButton(onClick = { s.problem = null; s.retry++ }) { Text("Tentar de novo") }
                 }
-                s.preview == null -> CircularProgressIndicator()
+                !s.hasPreview -> CircularProgressIndicator()
                 s.busy || s.original -> Surface(Modifier.align(Alignment.BottomCenter).padding(8.dp),
                     shape = RoundedCornerShape(24.dp), color = colors.inverseSurface) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

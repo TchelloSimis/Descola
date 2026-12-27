@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
             if (!vm.fatal) { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(message); vm.notice = null }
         }
     }
-    fun choose(entry: Entry, drawing: Int) {
+    fun choose(entry: Entry) {
         vm.sheet = Sheet.NONE
         try {
             when (entry) {
@@ -103,8 +103,7 @@ class MainActivity : ComponentActivity() {
                     val tmp = File(context.cacheDir, "work").also { it.mkdirs() }
                     photo.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", File(tmp, camera)))
                 }
-                Entry.ART -> if (drawing > 0) vm.begin(art = drawing) else vm.sheet = Sheet.ART
-                Entry.BLANK -> vm.begin(art = 0)
+                Entry.BLANK -> vm.begin(blank = true)
             }
         } catch (_: Exception) { vm.notice = if (entry == Entry.CAMERA) "Câmera indisponível. Escolha uma foto." else "Não foi possível abrir o seletor." }
     }
@@ -136,7 +135,7 @@ class MainActivity : ComponentActivity() {
     }
     when (vm.sheet) {
         Sheet.NONE -> Unit
-        Sheet.ART, Sheet.SOURCE -> StarterSheet(vm.sheet == Sheet.ART, vm::cancelSheet, ::choose)
+        Sheet.SOURCE -> StarterSheet(vm::cancelSheet, ::choose)
         Sheet.NEW -> NewPack(vm.options, vm.pendingType(), vm::cancelSheet, vm::target)
         Sheet.TARGET -> Destination(vm.destinations, vm::cancelSheet, { vm.sheet = Sheet.NEW }, vm::target)
         Sheet.ARCHIVE -> if (pack != null) AlertDialog(onDismissRequest = vm::cancelSheet,

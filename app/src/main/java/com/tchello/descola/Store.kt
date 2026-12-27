@@ -179,11 +179,11 @@ internal class Store(private val app: Context) {
         try {
             if (sticker != null) copyOriginals(assetsFor(app, sticker), dir, sticker.edit)
             else input(File(dir, "source"))
-            val ms = Frames(File(dir, "source")).use { it.durationMs }
+            val (ms, fps) = Frames(File(dir, "source")).use { it.durationMs to it.fps }
             val animated = pack?.animated ?: moving ?: (ms > 0)
             val edit = sticker?.edit ?: base ?: Edit(look = Look(outline = border), mask = Mask(auto = cut && ms == 0))
             val initial = if (sticker != null || !animated) edit else edit.copy(motion =
-                if (ms > 0) Motion(durationMs = ms.coerceIn(100, 10000)) else Motion(effect = "swing"))
+                if (ms > 0) Motion(durationMs = ms.coerceIn(100, 10000), fps = fps) else Motion(effect = "swing"))
             val session = Session(id, pack?.id, sticker?.id, animated, ms)
             val work = Work(dir, animated, ms, initial)
             checkpoint(work, initial)
@@ -217,17 +217,25 @@ internal class Store(private val app: Context) {
                     val image = composite(app, work, frames, edit, mask, ms)
                     return applyFilters(image, edit, ms, count) { prior -> composite(app, work, frames, edit, mask, prior) }
                 }
-                val first = frame(0, frameCount(edit.motion))
-                try {
-                    val pixels = IntArray(512 * 512)
-                    first.getPixels(pixels, 0, 512, 0, 0, 512, 512)
-                    require(pixels.any { (it ushr 24) > 12 }) { "A figurinha ficou vazia. Confira o recorte e a posição." }
-                    writeTray(first, File(out, "tray.png"))
-                } finally { first.recycle() }
-                Webp.encode(File(out, "sticker.webp"), work.animated, edit.motion, ::frame, progress)
+                // Generate the cover from the encoder's first sample, not a second decode.
+                var cover = false
+                Webp.encode(File(out, "sticker.webp"), work.animated, edit.motion, { ms, count ->
+                    val image = frame(ms, count)
+                    if (!cover) {
+                        try { writeCover(image, out) } catch (e: Exception) { image.recycle(); throw e }
+                        cover = true
+                    }
+                    image
+                }, progress)
             } } finally { mask?.recycle() }
             edit.sound?.let { AudioClip.encode(work, it, File(out, "sound.opus")) }
             return sticker
         } catch (e: Exception) { out.deleteRecursively(); throw e }
+    }
+    private fun writeCover(first: Bitmap, out: File) {
+        val pixels = IntArray(512 * 512)
+        first.getPixels(pixels, 0, 512, 0, 0, 512, 512)
+        require(pixels.any { (it ushr 24) > 12 }) { "A figurinha ficou vazia. Confira o recorte e a posição." }
+        writeTray(first, File(out, "tray.png"))
     }
 }

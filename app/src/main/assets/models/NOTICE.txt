@@ -1,6 +1,7 @@
 Descola — recorte automático local
 
-u2netp.onnx · U²-NetP, detecção de objetos salientes
+Fotos, máscara fixa e vídeo com Mais detalhes: u2net-fp16.onnx · U²-Net completo, detecção de objetos salientes
+Quadros de vídeo: u2netp.onnx · U²-NetP compacto
 Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane e
 Martin Jagersand. “U²-Net: Going Deeper with Nested U-Structure for Salient
 Object Detection”, Pattern Recognition, 2020. https://arxiv.org/abs/2005.09007
@@ -12,11 +13,21 @@ https://github.com/xuebinqin/U-2-Net/issues/208#issuecomment-847883906
 O treinamento usou DUTS (https://saliencydetection.net/duts/). Os direitos
 dos dados são independentes. Não são distribuídas imagens nem anotações do conjunto.
 
-Exportação ONNX distribuída por rembg, sem alterações pelo Descola:
+Fotos — exportação ONNX original de rembg:
+https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx
+175.997.641 bytes · SHA-256: 8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491
+Alteração do Descola: os 119 tensores de pesos das convoluções (inicializadores
+float32 de quatro dimensões) foram armazenados em float16. Cada um volta a
+float32 por Cast no grafo antes do uso. Sem retreinamento. Entrada, ativações,
+vieses e saídas seguem em float32. Arquivo distribuído: u2net-fp16.onnx,
+88.069.274 bytes · SHA-256: 7536a1b29af4bc62f3431bf6aafb7371d5741b7fac505efa045dc40211225bba
+
+Vídeo — exportação ONNX distribuída por rembg, sem alterações pelo Descola:
 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
 GitHub release asset 85857953 · 4.574.861 bytes
 SHA-256: 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
-Mesmo SHA-256 no arquivo LFS do espelho:
+
+SHA-256 dos dois originais conferidos nos arquivos LFS do espelho:
 https://huggingface.co/Heliosoph/u2net-onnx/tree/7fc34deee10329bc039c10a73b98090d0c6f5c59
 Referência de pré e pós-processamento: rembg, Daniel Gatis, MIT (LICENSE-rembg.txt).
 https://github.com/danielgatis/rembg/tree/03326059fbcbf2348bd475413cc66a4619477ec6/rembg/sessions

@@ -175,7 +175,7 @@ private val tones = listOf("Cores do Android", "Maré", "Goiaba", "Íris")
                 }
                 else -> {
                     Text("Versão ${BuildConfig.VERSION_NAME}")
-                    Text("U²-NetP · ONNX Runtime")
+                    Text("U²-Net e U²-NetP · ONNX Runtime · libwebp")
                     Text("Licenças", style = MaterialTheme.typography.titleMedium)
                     val context = LocalContext.current
                     val license by produceState("") { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.assets.open("notices.txt").bufferedReader().use { it.readText() } } }

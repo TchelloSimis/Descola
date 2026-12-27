@@ -52,56 +52,104 @@ internal fun memePixels(bitmap: Bitmap, key: String, intensity: Int, timeMs: Int
     bitmap.setPixels(p, 0, W, PAD, PAD, W, W)
 }
 
-// Antes do JPEG, estenda a cor dos contornos sob a transparência. O byte alto
-// temporário mede a distância até a cor mais próxima; o alfa real fica em p.
+private class JpegBuffer : ByteArrayOutputStream(32 * 1024) {
+    fun decode(): Bitmap = checkNotNull(BitmapFactory.decodeByteArray(buf, 0, count))
+}
+
+// Estenda a cor dos contornos sob a transparência. Separe só o alfa real:
+// o byte alto de p passa a indicar a proximidade de uma cor visível.
 private fun jpeg(p: IntArray, quality: Int, side: Int) {
-    val rgb = IntArray(p.size) { if (p[it].a == 0) 0 else p[it] or RGB.inv() }
-    for (step in intArrayOf(1, -1)) {
-        val rows = if (step > 0) 0 until W else W - 1 downTo 0
-        for (y in rows) for (x in rows) {
+    val alpha = ByteArray(p.size)
+    for (y in 0 until W) {
+        var left = 0
+        for (x in 0 until W) {
             val i = y * W + x
-            if (rgb[i].a == 255) continue
-            val h = if (x - step in 0 until W) rgb[i - step] else 0
-            val v = if (y - step in 0 until W) rgb[i - step * W] else 0
-            val near = if (h.a > v.a) h else v
-            if (near.a > rgb[i].a + 1) rgb[i] = near - (1 shl 24)
+            val c = p[i]
+            alpha[i] = c.a.toByte()
+            left = if (c.a != 0) c or RGB.inv() else {
+                val above = if (y == 0) 0 else p[i - W]
+                val near = if (left.a > above.a) left else above
+                if (near.a > 1) near - (1 shl 24) else 0
+            }
+            p[i] = left
         }
     }
-    for (i in rgb.indices) rgb[i] = rgb[i] or RGB.inv()
-    val full = Bitmap.createBitmap(rgb, W, W, Bitmap.Config.ARGB_8888)
-    val out = ByteArrayOutputStream()
+    // Guarde a linha de baixo com as distâncias para já deixar p opaco na volta.
+    val below = IntArray(W)
+    for (y in W - 1 downTo 0) {
+        var right = 0
+        for (x in W - 1 downTo 0) {
+            val i = y * W + x
+            val c = p[i]
+            right = if (c.a == 255) c else {
+                val near = if (right.a > below[x].a) right else below[x]
+                if (near.a > c.a + 1) near - (1 shl 24) else c
+            }
+            below[x] = right
+            p[i] = right or RGB.inv()
+        }
+    }
+    val out = JpegBuffer()
+    val full = Bitmap.createBitmap(p, W, W, Bitmap.Config.ARGB_8888)
     try {
         val input = if (side == W) full else Bitmap.createScaledBitmap(full, side, side, true)
         try {
             check(input.compress(Bitmap.CompressFormat.JPEG, quality, out)) { "Falha ao comprimir JPEG." }
         } finally { if (input !== full) input.recycle() }
     } finally { full.recycle() }
-    val decoded = checkNotNull(BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size()))
-    try { decoded.getPixels(rgb, 0, side, 0, 0, side, side) } finally { decoded.recycle() }
+    val decoded = out.decode()
+    try { decoded.getPixels(p, 0, side, 0, 0, side, side) } finally { decoded.recycle() }
+    if (side == W) {
+        for (i in p.indices) {
+            val a = alpha[i].toInt()
+            p[i] = if (a == 0) 0 else (a shl 24) or (p[i] and RGB)
+        }
+        return
+    }
+    // side < W: cada amostra fica em um índice <= ao destino. Amplie de trás
+    // para a frente para não sobrescrever cores ainda necessárias.
     val sample = IntArray(W) { (2 * it + 1) * side / (2 * W) }
-    for (y in 0 until W) for (x in 0 until W) {
-        val i = y * W + x
-        if (p[i].a != 0) p[i] = (p[i] and RGB.inv()) or (rgb[sample[y] * side + sample[x]] and RGB)
+    for (y in W - 1 downTo 0) {
+        val row = sample[y] * side
+        for (x in W - 1 downTo 0) {
+            val i = y * W + x
+            val a = alpha[i].toInt()
+            p[i] = if (a == 0) 0 else (a shl 24) or (p[row + sample[x]] and RGB)
+        }
     }
 }
 
 private fun Int.orCenter(center: Int) = if (a == 0) center else this
+private fun Int.orLight(center: Int) = if (this < 0) center else this
 
 // A mesma máscara de nitidez alimenta duas curvas: cor estourada e tinta sobre papel.
 private fun develop(p: IntArray, k: Int, seed: Int, fry: Boolean) {
-    val src = p.copyOf()
     val radius = 1 + k / 30
+    // Só as linhas dentro do raio precisam da luminância original. -1 indica
+    // transparência; nesses pontos a vizinhança usa a luz do próprio centro.
+    val rows = Array(2 * radius + 1) { IntArray(W) }
+    var next = 0
     for (y in 0 until W) {
-        val above = maxOf(0, y - radius) * W
-        val below = minOf(W - 1, y + radius) * W
+        val bottom = minOf(W - 1, y + radius)
+        while (next <= bottom) {
+            val row = rows[next % rows.size]
+            for (x in 0 until W) {
+                val c = p[next * W + x]
+                row[x] = if (c.a == 0) -1 else c.luma
+            }
+            next++
+        }
+        val above = rows[maxOf(0, y - radius) % rows.size]
+        val current = rows[y % rows.size]
+        val below = rows[bottom % rows.size]
         val streak = noise(seed + y) - 128
         for (x in 0 until W) {
             val i = y * W + x
-            val c = src[i]
-            if (c.a == 0) continue
-            val l = c.luma
-            val avg = (src[above + x].orCenter(c).luma + src[below + x].orCenter(c).luma +
-                src[i - minOf(x, radius)].orCenter(c).luma + src[i + minOf(W - 1 - x, radius)].orCenter(c).luma) / 4
+            val l = current[x]
+            if (l < 0) continue
+            val c = p[i]
+            val avg = (above[x].orLight(l) + below[x].orLight(l) +
+                current[maxOf(0, x - radius)].orLight(l) + current[minOf(W - 1, x + radius)].orLight(l)) / 4
             val edge = l - avg
             val grain = noise(seed xor i) - 128
             if (fry) {
@@ -129,12 +177,15 @@ private fun sortPixels(p: IntArray, k: Int, seed: Int) {
         val end = (y + 1) * W
         var i = y * W
         while (i < end) {
-            val span = 4 + k * (128 + noise(seed xor i)) / 100
+            while (i < end && p[i].a < 24) i++
+            if (i == end) break
+            val span = minOf(end - i, 4 + k * (128 + noise(seed xor i)) / 100)
             var n = 0
-            while (i + n < end && n < span) {
+            while (n < span) {
                 val c = p[i + n]
+                if (c.a < 24) break
                 val light = c.luma
-                if (c.a < 24 || light !in cutoff..255 - cutoff) break
+                if (light !in cutoff..255 - cutoff) break
                 run[n++] = ((light - 128) shl 24) or (c and RGB)
             }
             if (n > 1) {
@@ -144,7 +195,8 @@ private fun sortPixels(p: IntArray, k: Int, seed: Int) {
                     p[i + j] = (p[i + j] and RGB.inv()) or (c and RGB)
                 }
             }
-            i += maxOf(1, n)
+            // Se a sequência terminou antes do limite, já vimos o pixel que a interrompeu.
+            i += if (n < span) n + 1 else n
         }
     }
 }
@@ -163,17 +215,26 @@ private fun tape(p: IntArray, k: Int, timeMs: Int, seed: Int) {
         val wave = sin(y * .055 + timeMs * .006) * 3 + sin(y * .17 - timeMs * .003) * 1.5
         val shift = ((wave + jitter / 58.0 + tear * (1.3 + jitter / 100.0)) * k / 100).roundToInt()
         val dark = if (y % 3 == 0) k / 4 else 0
-        for (x in 0 until W) {
+        val first = maxOf(0, shift)
+        val end = minOf(W, W + shift)
+        if (first > 0) p.fill(0, start, start + first)
+        if (end < W) p.fill(0, start + end, start + W)
+        var pair = -1
+        var signal = 0
+        for (x in first until end) {
             val sx = x - shift
-            val c = if (sx in 0 until W) row[sx] else 0
+            val c = row[sx]
             if (c.a == 0) {
                 p[start + x] = 0
                 continue
             }
             val left = row[maxOf(0, sx - bleed)].orCenter(c)
             val right = row[minOf(W - 1, sx + bleed)].orCenter(c)
-            val snow = noise(frame xor (start + x / 2)) - 128
-            val signal = (snow * (5 + tear) / 32 + jitter / 16 + tear) * k / 100 - dark
+            if (pair != x / 2) {
+                pair = x / 2
+                val snow = noise(frame xor (start + pair)) - 128
+                signal = (snow * (5 + tear) / 32 + jitter / 16 + tear) * k / 100 - dark
+            }
             p[start + x] = c.tint(c.r + (left.r - c.r) * k / 125 + signal,
                 c.g + (left.g - c.g) * k / 500 + signal, c.b + (right.b - c.b) * k / 115 + signal)
         }

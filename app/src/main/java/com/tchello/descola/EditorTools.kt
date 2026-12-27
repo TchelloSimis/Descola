@@ -1,5 +1,6 @@
 package com.tchello.descola
 
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,10 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,10 +39,33 @@ internal fun Strip(content: @Composable RowScope.() -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ToolChoices(content: @Composable () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+}
+
+@Composable
+internal fun PageButton(panel: EditorPanel, page: EditorPage, label: String, icon: ImageVector) {
+    val focus = remember { FocusRequester() }
+    if (panel.returnPage == page && LocalInputModeManager.current.inputMode == InputMode.Keyboard) {
+        LaunchedEffect(page) { focus.requestFocus() }
+    }
+    TextButton(onClick = { panel.show(page) }, modifier = Modifier.focusRequester(focus),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+        Icon(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun Option(title: String, active: Boolean, icon: ImageVector? = null, apply: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = if (active) CircleShape else RoundedCornerShape(12.dp)
+    val corners by animateIntAsState(if (active) 50 else 28,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "Seleção")
+    val shape = RoundedCornerShape(corners.coerceIn(0, 50))
     val tint = if (active) colors.onPrimary else colors.onSurfaceVariant
     Row(Modifier.clip(shape).clickable(role = Role.Button, onClick = apply).semantics { selected = active }
         .padding(vertical = 4.dp).background(if (active) colors.primary else colors.surfaceContainerHigh, shape)
@@ -156,116 +184,83 @@ private fun ColorStrip(label: String, color: Int, clear: Boolean, customize: () 
 }
 
 @Composable
-internal fun BorderPanel(s: EditorSession) {
+internal fun BorderPanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
     val l = e.look
+    if (panel.page == EditorPage.Backdrop) {
+        s.Adjust("Sombra", l.shadow, 0f..24f) { e.copy(look = l.copy(shadow = it)) }
+        Palette("Fundo", l.background, clear = true) { s.commit(e.copy(look = l.copy(background = it))) }
+        return
+    }
     s.Adjust("Espessura", l.outline, 0f..32f) { e.copy(look = l.copy(outline = it.roundToInt().toFloat())) }
     Palette("Cor", l.outlineColor) { s.commit(e.copy(look = l.copy(outlineColor = it))) }
-    s.Adjust("Sombra", l.shadow, 0f..24f) { e.copy(look = l.copy(shadow = it)) }
-    Palette("Fundo", l.background, clear = true) { s.commit(e.copy(look = l.copy(background = it))) }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun CutPreviewPanel(s: EditorSession) {
-    val view = s.cutPreview
-    Text("Fundo da prévia", style = MaterialTheme.typography.labelLarge)
-    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (paper in CutPaper.entries) {
-            Option(paper.label, view.paper == paper) {
-                s.original = false
-                view.paper = paper
-                view.persist()
-            }
-        }
-    }
-    Gauge("Opacidade da área removida", view.opacity.toFloat(), 0f..100f, "${view.opacity}%",
-        finish = view::persist, stackLabel = true) {
-        s.original = false
-        s.playing = false
-        view.opacity = it.roundToInt()
-    }
+    PageButton(panel, EditorPage.Backdrop, "Sombra e fundo", Icons.Rounded.Layers)
 }
 
 @Composable
-internal fun BrushPanel(s: EditorSession, cut: Boolean) {
+internal fun InkPanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
-    val mask = e.mask
-    val brush = if (cut) s.cutBrush else s.pen
-    fun update(b: EditorNib) { if (cut) s.cutBrush = b else s.pen = b }
-    if (cut) {
-        Strip {
-            Option("Automático", mask.auto, Icons.Rounded.AutoFixHigh) {
-                if (mask.auto) s.commit(e.copy(mask = mask.copy(auto = false)))
-                else { s.playing = false; s.predicting = true }
-            }
-            Option("Inverter", mask.inverted) { s.commit(e.copy(mask = mask.copy(inverted = !mask.inverted))) }
-            TextButton(onClick = { s.commit(e.copy(mask = Mask())) }) { Text("Redefinir") }
-        }
-        if (mask.auto && s.work.animated && s.work.sourceMs > 0) Strip {
-            Option("Fixa", !mask.perFrame) { s.commit(e.copy(mask = mask.copy(perFrame = false))) }
-            Option("Por quadro", mask.perFrame) { s.commit(e.copy(mask = mask.copy(perFrame = true))) }
-            if (mask.perFrame) Option("Mais detalhes", mask.detailed) {
-                s.commit(e.copy(mask = mask.copy(detailed = !mask.detailed)))
-            }
-        }
+    val brush = s.pen
+    if (panel.page == EditorPage.Pen) {
+        Gauge("Dureza", brush.hardness, 0f..1f, percent(brush.hardness)) { s.pen = brush.copy(hardness = it) }
+        ZoomControls(s)
+        TextButton(onClick = { s.commit(e.copy(ink = emptyList())) }, enabled = e.ink.isNotEmpty()) { Text("Limpar desenho") }
+        return
     }
-    Strip {
-        Option(if (cut) "Apagar" else "Pincel", brush.erase == cut) { update(brush.copy(erase = cut)) }
-        Option(if (cut) "Restaurar" else "Borracha", brush.erase != cut) { update(brush.copy(erase = !cut)) }
-        if (cut) Option("Laço", brush.lasso) { update(brush.copy(lasso = !brush.lasso)) }
-        else TextButton(onClick = { s.commit(e.copy(ink = emptyList())) }, enabled = e.ink.isNotEmpty()) { Text("Limpar") }
+    ToolChoices {
+        Option("Pincel", !brush.erase) { s.pen = brush.copy(erase = false) }
+        Option("Borracha", brush.erase) { s.pen = brush.copy(erase = true) }
+        PageButton(panel, EditorPage.Pen, "Ajustes", Icons.Rounded.Tune)
     }
-    if (!cut) Palette("Cor", brush.color) { update(brush.copy(color = it, erase = false)) }
-    if (!brush.lasso) {
-        Gauge("Tamanho", brush.size, 1f..120f) { update(brush.copy(size = it)) }
-        Gauge("Dureza", brush.hardness, 0f..1f, percent(brush.hardness)) { update(brush.copy(hardness = it)) }
-    }
-    Gauge("Zoom", s.zoom, 1f..8f, percent(s.zoom)) { s.magnify(it) }
+    Palette("Cor", brush.color) { s.pen = brush.copy(color = it, erase = false) }
+    Gauge("Tamanho", brush.size, 1f..120f) { s.pen = brush.copy(size = it) }
     if (s.blank) Palette("Fundo", e.look.background, clear = true) { s.commit(e.copy(look = e.look.copy(background = it))) }
-    if (cut) {
-        s.Adjust("Suavizar", mask.softness, 0f..12f) { e.copy(mask = mask.copy(softness = it)) }
-        if (mask.auto) s.Adjust("Limiar", mask.threshold, 0f..1f, percent(mask.threshold)) { e.copy(mask = mask.copy(threshold = it)) }
-    }
 }
 
 @Composable
-internal fun ImagePanel(s: EditorSession) {
+internal fun ImagePanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
     val t = e.transform
-    Strip {
-        TextButton(onClick = { s.playing = false; s.fitting = true }) { Text("Enquadrar") }
-        FilledIconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na horizontal") }
-        FilledIconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
-        IconButton(onClick = { s.commit(e.copy(transform = t.copy(rotation = (t.rotation + 630f) % 360f - 180f))) }) {
-            Icon(Icons.AutoMirrored.Rounded.RotateRight, "Girar 90 graus")
+    if (panel.page != EditorPage.Position) {
+        ToolChoices {
+            TextButton(onClick = { s.playing = false; s.original = false; s.fitting = true }) { Text("Enquadrar") }
+            FilledIconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na horizontal") }
+            FilledIconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
+            IconButton(onClick = { s.commit(e.copy(transform = t.copy(rotation = (t.rotation + 630f) % 360f - 180f))) }) {
+                Icon(Icons.AutoMirrored.Rounded.RotateRight, "Girar 90 graus")
+            }
         }
-        TextButton(onClick = { s.commit(e.copy(transform = Transform())) }) { Text("Redefinir") }
-    }
-    Strip {
-        for ((key, label) in listOf("none" to "Livre", "circle" to "Círculo", "heart" to "Coração", "round" to "Arredondado", "square" to "Quadrado")) {
-            Option(label, t.crop == key) { s.commit(e.copy(transform = t.copy(crop = key))) }
+        Strip {
+            for ((key, label) in listOf("none" to "Livre", "circle" to "Círculo", "heart" to "Coração", "round" to "Arredondado", "square" to "Quadrado")) {
+                Option(label, t.crop == key) { s.commit(e.copy(transform = t.copy(crop = key))) }
+            }
         }
+        PageButton(panel, EditorPage.Position, "Posição e escala", Icons.Rounded.OpenWith)
+        return
     }
     s.Adjust("Escala", t.scale, .1f..6f, percent(t.scale)) { e.copy(transform = t.copy(scale = it)) }
     s.Adjust("Giro", t.rotation, -180f..180f, "${t.rotation.roundToInt()}°") { e.copy(transform = t.copy(rotation = it.roundToInt().toFloat())) }
     val limit = 230f + t.scale * 240f
     s.Adjust("Horizontal", t.dx, -limit..limit) { e.copy(transform = t.copy(dx = it)) }
     s.Adjust("Vertical", t.dy, -limit..limit) { e.copy(transform = t.copy(dy = it)) }
+    TextButton(onClick = { s.commit(e.copy(transform = Transform())) }) { Text("Redefinir imagem") }
 }
 
 @Composable
-internal fun ColorPanel(s: EditorSession) {
+internal fun ColorPanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
     val l = e.look
-    val base = l.copy(brightness = 0f, contrast = 1f, warmth = 0f, saturation = 1f)
-    Strip {
-        for ((title, look) in listOf("Natural" to base, "P&B" to base.copy(saturation = 0f, contrast = 1.15f),
-            "Vivo" to base.copy(saturation = 1.4f, contrast = 1.1f), "Pôr do sol" to base.copy(warmth = .48f, brightness = .08f),
-            "Frio" to base.copy(warmth = -.5f, saturation = .85f))) {
-            Option(title, look == l) { s.commit(e.copy(look = look)) }
+    if (panel.page != EditorPage.Tones) {
+        val base = l.copy(brightness = 0f, contrast = 1f, warmth = 0f, saturation = 1f)
+        ToolChoices {
+            for ((title, look) in listOf("Natural" to base, "P&B" to base.copy(saturation = 0f, contrast = 1.15f),
+                "Vivo" to base.copy(saturation = 1.4f, contrast = 1.1f), "Pôr do sol" to base.copy(warmth = .48f, brightness = .08f),
+                "Frio" to base.copy(warmth = -.5f, saturation = .85f))) {
+                Option(title, look == l) { s.commit(e.copy(look = look)) }
+            }
         }
+        PageButton(panel, EditorPage.Tones, "Ajustar cores", Icons.Rounded.Tune)
+        return
     }
     s.Adjust("Brilho", l.brightness, -1f..1f, percent(l.brightness)) { e.copy(look = l.copy(brightness = it)) }
     s.Adjust("Contraste", l.contrast, 0f..2f, percent(l.contrast)) { e.copy(look = l.copy(contrast = it)) }
@@ -277,7 +272,7 @@ private fun Motion.limit(source: Int): Int = if (source == 0) 10000 else
     ((source - startMs) / speed * (if (bounce) 2 else 1)).toInt().coerceIn(100, 10000)
 
 @Composable
-internal fun MotionPanel(s: EditorSession) {
+internal fun MotionPanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
     val m = e.motion
     val source = s.work.sourceMs
@@ -288,6 +283,24 @@ internal fun MotionPanel(s: EditorSession) {
         val duration = (next.durationMs * rate / nextRate).roundToInt().coerceIn(100, next.limit(source))
         return e.copy(motion = next.copy(durationMs = duration))
     }
+    if (source > 0 && panel.page == EditorPage.Playback) {
+        if (source > 1) {
+            val startMax = (source - (100 * m.speed / (if (m.bounce) 2 else 1)).roundToInt()).coerceAtLeast(1)
+            s.Adjust("Início", m.startMs.toFloat(), 0f..startMax.toFloat(), seconds(m.startMs)) {
+                s.playing = false
+                s.time = 0
+                adjusted(s.saved.motion.copy(startMs = it.roundToInt()))
+            }
+        }
+        ToolChoices {
+            Option("Reproduzir ao contrário", m.reverse) { s.commit(adjusted(m.copy(reverse = !m.reverse))) }
+            Option("Ida e volta", m.bounce) { s.commit(adjusted(m.copy(bounce = !m.bounce))) }
+        }
+        s.Adjust("Velocidade", m.speed, .25f..3f, String.format(pt, "%.2f×", m.speed)) {
+            adjusted(s.saved.motion.copy(speed = (it * 20).roundToInt() / 20f))
+        }
+        return
+    }
     Strip {
         for ((effect, label) in listOf("none" to "Sem efeito", "pulse" to "Pulsar", "swing" to "Balançar", "jump" to "Pular",
             "spin" to "Girar", "shake" to "Tremer", "zoom" to "Zoom")) {
@@ -295,31 +308,15 @@ internal fun MotionPanel(s: EditorSession) {
             Option(label, m.effect == effect) {
                 s.commit(e.copy(motion = m.copy(effect = effect)))
                 s.time = 0
-                s.playing = true
+                s.autoplay()
             }
-        }
-    }
-    if (source > 1) {
-        val startMax = (source - (100 * m.speed / (if (m.bounce) 2 else 1)).roundToInt()).coerceAtLeast(1)
-        s.Adjust("Início", m.startMs.toFloat(), 0f..startMax.toFloat(), seconds(m.startMs)) {
-            s.playing = false
-            s.time = 0
-            adjusted(s.saved.motion.copy(startMs = it.roundToInt()))
         }
     }
     val max = m.limit(source)
     if (max > 100) s.Adjust("Duração", m.durationMs.toFloat(), 100f..max.toFloat(), seconds(m.durationMs)) {
         adjusted(m.copy(durationMs = it.roundToInt()))
     }
-    if (source > 0) {
-        Strip {
-            Option("Inverter", m.reverse) { s.commit(adjusted(m.copy(reverse = !m.reverse))) }
-            Option("Ida e volta", m.bounce) { s.commit(adjusted(m.copy(bounce = !m.bounce))) }
-        }
-        s.Adjust("Velocidade", m.speed, .25f..3f, String.format(pt, "%.2f×", m.speed)) {
-            adjusted(s.saved.motion.copy(speed = (it * 20).roundToInt() / 20f))
-        }
-    }
     if (m.effect != "none") s.Adjust("Intensidade", m.intensity, .1f..2f, percent(m.intensity)) { e.copy(motion = m.copy(intensity = it)) }
     s.Adjust("Quadros/s", m.fps.toFloat(), 3f..30f) { e.copy(motion = m.copy(fps = it.roundToInt())) }
+    if (source > 0) PageButton(panel, EditorPage.Playback, "Reprodução do vídeo", Icons.Rounded.Speed)
 }

@@ -24,8 +24,10 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
+private const val REVERSE_US = 450_000L
+
 /** Sequential reader. Only selected frames travel back from the GPU, already sticker-sized. */
-internal class VideoFrames(file: File) : Closeable {
+internal class VideoFrames @JvmOverloads constructor(file: File, rate: Int = 30, auxiliary: Boolean = false) : Closeable {
     private class Output(val index: Int, val pts: Long)
     private class Thumb(val from: Long, val through: Long, val image: Bitmap)
 
@@ -35,6 +37,9 @@ internal class VideoFrames(file: File) : Closeable {
     private lateinit var sink: VideoSurface
     private val info = MediaCodec.BufferInfo()
     private val cache = ArrayDeque<Thumb>()
+    private val capacity = if (auxiliary) 6 else 16
+    private val reverseWindow = minOf(REVERSE_US, (capacity - 1) * 1_000_000L / rate.coerceAtLeast(1))
+    private var lastRequest = -1L
     private var origin = 0L
     private var lower = 0L
     private var pending: Output? = null
@@ -76,18 +81,34 @@ internal class VideoFrames(file: File) : Closeable {
         decoder.start()
     }
 
+    private fun cached(target: Long) = cache.lastOrNull { target in it.from..it.through }?.image
+
+    // Read-only: even the seek direction and eviction order belong to the main stream.
+    @Synchronized fun drawCached(canvas: Canvas, time: Int): Boolean {
+        val image = cached(time * 1000L) ?: return false
+        sink.draw(canvas, image)
+        return true
+    }
+
     @Synchronized fun draw(canvas: Canvas, time: Int) {
         check(!closed)
         val target = time.coerceAtLeast(0) * 1000L
-        val image = cache.lastOrNull { target in it.from..it.through }?.image ?: decode(target)
+        val image = cached(target) ?: decode(target)
+        lastRequest = target
         sink.draw(canvas, image)
     }
 
     private fun decode(target: Long): Bitmap {
         val deadline = SystemClock.elapsedRealtime() + 2500
         val backwards = target < lower
-        // Decode a short contiguous window on reverse misses instead of seeking for each step.
-        val keepFrom = if (backwards) (target - 450_000).coerceAtLeast(0) else target
+        // The sync-point preroll stays fixed. A scrub jump needs only a small
+        // correction window; reverse playback benefits from a full cache of frames.
+        val seekFrom = if (backwards) target - REVERSE_US else target
+        val keepFrom = when {
+            !backwards -> target
+            lastRequest - target in 1L..REVERSE_US -> target - reverseWindow
+            else -> target - minOf(100_000L, reverseWindow)
+        }
         if (backwards || target - lower > 1_000_000) {
             if (pending != null || outputEnded) {
                 // Some codecs strand output buffers on flush while there is a held
@@ -96,7 +117,7 @@ internal class VideoFrames(file: File) : Closeable {
                 decoder.configure(codecFormat, sink.surface, null, 0)
                 decoder.start()
             }
-            extractor.seekTo(origin + (keepFrom - 80_000).coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            extractor.seekTo(origin + (seekFrom - 80_000).coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             check(extractor.sampleTrackIndex >= 0)
             lower = (extractor.sampleTime - origin).coerceIn(0, target)
             pending = null
@@ -117,7 +138,7 @@ internal class VideoFrames(file: File) : Closeable {
             decoder.releaseOutputBuffer(current.index, render)
             pending = following
             if (render) {
-                val reuse = if (cache.size >= 16) cache.removeFirst().image else null
+                val reuse = if (cache.size >= capacity) cache.removeFirst().image else null
                 cache.addLast(Thumb(lower, through, sink.read(reuse)))
             }
             lower = if (following == null) Long.MAX_VALUE else maxOf(lower, through + 1)
@@ -294,13 +315,16 @@ private class VideoSurface(format: MediaFormat) : Closeable {
             glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
             check(glGetError() == GL_NO_ERROR)
         }
-        val frame = reuse ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // The shader writes alpha 1 everywhere. Only the outer 512px canvas has
+        // transparent margins; the cached video rectangle can use an opaque blit.
+        val frame = reuse ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, false)
         pixels.rewind()
         frame.copyPixelsFromBuffer(pixels)
         return frame
     }
 
     fun draw(canvas: Canvas, image: Bitmap) {
+        if (rotation == 0) return canvas.drawBitmap(image, null, bounds, paint)
         val save = canvas.save()
         try {
             canvas.rotate(rotation.toFloat(), 256f, 256f)

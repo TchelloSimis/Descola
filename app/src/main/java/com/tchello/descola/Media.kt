@@ -10,16 +10,15 @@ import android.graphics.ImageDecoder
 import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.RectF
-import androidx.exifinterface.media.ExifInterface
 import android.media.MediaMetadataRetriever
+import android.util.Size
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import kotlin.math.roundToInt
 
 /** startMs is the low edge even when reversed. A bounce uses half the output time per leg. */
@@ -38,36 +37,74 @@ fun sourceTime(m: Motion, t: Int, sourceMs: Int): Int {
 
 internal fun frameCount(m: Motion) = ((m.durationMs.coerceIn(100, 10_000) * m.fps.coerceIn(1, 30) + 500) / 1000).coerceIn(2, 300)
 
-private const val INVALID = "Não foi possível ler a mídia. Tente outra imagem ou um vídeo MP4."
+internal const val INVALID = "Não foi possível ler a mídia. Tente outra imagem ou um vídeo MP4."
 private const val LARGE = "Animação muito grande. Reduza a resolução ou recorte o trecho antes de importar."
-private const val ENCODE_ERROR = "Não foi possível gerar o WebP. Tente outra imagem ou outro trecho."
-private const val SIZE_ERROR = "A figurinha excede o limite do WhatsApp. Encurte o trecho ou simplifique o recorte e os efeitos."
 
-private class Clip(val duration: Int, val release: () -> Unit = {}, val fps: Int = 24, val draw: (Canvas, Int) -> Unit)
+private class Clip(
+    val duration: Int, val release: () -> Unit = {}, val fps: Int = 24,
+    val sample: ((Canvas, Int) -> Boolean)? = null,
+    val draw: (Canvas, Int) -> Unit
+) {
+    val outline = OutlineCache()
+}
 
 /** Blocking. Each call hands the caller a new, independent software bitmap. */
-class Frames(file: File) : Closeable {
-    internal val outline = OutlineCache()
-    private var clip: Clip? = try {
-        val header = ByteArray(30)
-        DataInputStream(file.inputStream()).use { it.readFully(header, 0, minOf(30L, file.length()).toInt()) }
-        when {
-            header.tag(0).startsWith("GIF") -> gif(animationBytes(file))
-            header.tag(0) == "RIFF" && header.tag(8) == "WEBP" && header.tag(12) == "VP8X" &&
-                header[20].toInt() and 2 != 0 -> animatedWebp(animationBytes(file))
-            else -> photoOrVideo(file)
-        }
-    } catch (e: IOException) {
-        throw IllegalArgumentException(INVALID, e)
-    }
-    val durationMs: Int = checkNotNull(clip).duration
-    val fps: Int = checkNotNull(clip).fps.coerceIn(3, 30)
+class Frames @JvmOverloads constructor(private val file: File, private val sticker: Boolean = false) : Closeable {
+    private var usesMasks = false
+    private var webp: ByteArray? = null
+    private var clip: Clip? = open(auxiliary = false)
+    private var other: Clip? = null
+    private fun current() = checkNotNull(clip) { "Leitor de mídia fechado." }
+    val durationMs: Int = current().duration
+    val fps: Int = current().fps.coerceIn(3, 30)
+    @get:Synchronized internal val outline get() = current().outline
 
-    @Synchronized fun frame(atMs: Int): Bitmap {
-        val reader = checkNotNull(clip) { "Leitor de mídia fechado." }
+    private fun open(auxiliary: Boolean): Clip {
+        // Both WebP cursors can share the compressed bytes, not their composites.
+        webp?.let { return animatedWebp(it, sticker) }
+        try {
+            val header = ByteArray(30)
+            DataInputStream(file.inputStream()).use { it.readFully(header, 0, minOf(30L, file.length()).toInt()) }
+            val animated = header.tag(0) == "RIFF" && header.tag(8) == "WEBP" && header.tag(12) == "VP8X" &&
+                header[20].toInt() and 2 != 0
+            require(!sticker || animated) { INVALID }
+            return when {
+                header.tag(0).startsWith("GIF") -> {
+                    check(!auxiliary) { INVALID }
+                    gif(animationBytes(file))
+                }
+                animated -> animatedWebp(animationBytes(file).also { webp = it }, sticker)
+                else -> photoOrVideo(file, auxiliary)
+            }
+        } catch (e: IOException) {
+            throw IllegalArgumentException(INVALID, e)
+        }
+    }
+
+    @Synchronized fun frame(atMs: Int): Bitmap = read(atMs, false)
+
+    // Stateful streaming decoders need a separate cursor on a cache miss.
+    @Synchronized internal fun neighbor(atMs: Int): Bitmap = read(atMs, true)
+
+    // Lock the reader before the shared matte cache, including during close. A
+    // prediction can then read both neighbors without racing decoder teardown.
+    @Synchronized internal fun <T> withMasks(block: () -> T): T {
+        current()
+        usesMasks = true
+        return block()
+    }
+
+    private fun read(atMs: Int, neighbor: Boolean): Bitmap {
+        val reader = current()
+        val time = atMs.coerceIn(0, maxOf(0, durationMs - 1))
         val result = blank()
         try {
-            reader.draw(Canvas(result), atMs.coerceIn(0, maxOf(0, durationMs - 1)))
+            val canvas = Canvas(result)
+            if (!neighbor) reader.draw(canvas, time)
+            else if (reader.sample?.invoke(canvas, time) != true) {
+                val independent = other ?: open(auxiliary = true).also { other = it }
+                independent.draw(canvas, time)
+            }
             return result
         } catch (e: Exception) {
             result.recycle()
@@ -77,8 +114,12 @@ class Frames(file: File) : Closeable {
 
     @Synchronized override fun close() {
         val reader = clip ?: return
+        val independent = other
         clip = null
-        reader.release()
+        other = null
+        webp = null
+        if (usesMasks) FrameMasks.release(this)
+        try { independent?.release() } finally { reader.release() }
     }
 }
 
@@ -91,22 +132,27 @@ private fun fit(width: Int, height: Int): RectF {
     return RectF(x, y, 512f - x, 512f - y)
 }
 
-private fun decode(source: ImageDecoder.Source): Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+private fun decode(source: ImageDecoder.Source, exact: Size? = null): Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
     // ImageDecoder applies EXIF orientation, including mirroring, before the canvas fit.
     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-    val w = info.size.width
-    val h = info.size.height
-    val scale = 480f / maxOf(w, h)
-    if (scale < 1f) decoder.setTargetSize(maxOf(1, (w * scale).roundToInt()), maxOf(1, (h * scale).roundToInt()))
+    if (exact != null) {
+        require(info.size == exact) { INVALID }
+    } else {
+        val w = info.size.width
+        val h = info.size.height
+        val scale = 480f / maxOf(w, h)
+        if (scale < 1f) decoder.setTargetSize(maxOf(1, (w * scale).roundToInt()), maxOf(1, (h * scale).roundToInt()))
+    }
 }
 
-private fun photoOrVideo(file: File): Clip {
+private fun photoOrVideo(file: File, auxiliary: Boolean): Clip {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     val image = try { decode(ImageDecoder.createSource(file)) } catch (_: IOException) { null }
     if (image != null) {
         val rect = fit(image.width, image.height)
-        return Clip(0, image::recycle) { canvas, _ -> canvas.drawBitmap(image, null, rect, paint) }
+        val draw: (Canvas, Int) -> Unit = { canvas, _ -> canvas.drawBitmap(image, null, rect, paint) }
+        return Clip(0, image::recycle, sample = { canvas, time -> draw(canvas, time); true }, draw = draw)
     }
     val video = MediaMetadataRetriever()
     try {
@@ -118,10 +164,11 @@ private fun photoOrVideo(file: File): Clip {
         val rate = if (count != null && count > 0) (count * 1000.0 / duration).roundToInt() else 30
         var decoder: VideoFrames? = null
         var fallback = false
-        return Clip(duration, { try { decoder?.close() } finally { video.release() } }, rate) { canvas, time ->
+        return Clip(duration, { try { decoder?.close() } finally { video.release() } }, rate,
+            sample = { canvas, time -> decoder?.drawCached(canvas, time) == true }) { canvas, time ->
             if (!fallback) {
                 try {
-                    val reader = decoder ?: VideoFrames(file).also { decoder = it }
+                    val reader = decoder ?: VideoFrames(file, rate, auxiliary).also { decoder = it }
                     reader.draw(canvas, time)
                     return@Clip
                 } catch (e: Exception) {
@@ -176,27 +223,43 @@ private fun gif(data: ByteArray): Clip {
         } while (size != 0)
     }
     val movie = requireNotNull(Movie.decodeByteArray(data, 0, data.size)) { INVALID }
-    val rect = fit(movie.width(), movie.height())
+    val width = movie.width()
+    val height = movie.height()
+    val duration = movie.duration()
+    val rect = fit(width, height)
+    val scaleX = rect.width() / width
+    val scaleY = rect.height() / height
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    return Clip(if (frames <= 1) 0 else movie.duration(), fps = (frames * 1000f / movie.duration().coerceAtLeast(1)).roundToInt()) { canvas, time ->
+    val rate = (frames * 1000f / duration.coerceAtLeast(1)).roundToInt()
+    // Movie already holds every indexed frame. Both paths seek explicitly under
+    // the reader lock; restore playback time without drawing a second composite.
+    var playbackTime = 0
+    fun draw(canvas: Canvas, time: Int) {
         movie.setTime(time)
         canvas.translate(rect.left, rect.top)
-        canvas.scale(rect.width() / movie.width(), rect.height() / movie.height())
+        canvas.scale(scaleX, scaleY)
         movie.draw(canvas, 0f, 0f, paint)
+    }
+    return Clip(if (frames <= 1) 0 else duration, fps = rate, sample = { canvas, time ->
+        try { draw(canvas, time) } finally { movie.setTime(playbackTime) }
+        true
+    }) { canvas, time ->
+        draw(canvas, time)
+        playbackTime = time
     }
 }
 
 // RIFF sizes exclude the 8-byte chunk header and odd-byte padding. ANMF embeds image chunks,
 // not a whole WebP, so wrap them for decoding and strip the wrapper again when exporting.
-private fun ByteArray.tag(p: Int) = String(this, p, 4, Charsets.US_ASCII)
-private fun ByteArray.le(p: Int, bytes: Int = 4): Int {
+internal fun ByteArray.tag(p: Int) = String(this, p, 4, Charsets.US_ASCII)
+internal fun ByteArray.le(p: Int, bytes: Int = 4): Int {
     require(p in 0..size - bytes) { INVALID }
     var value = 0
     repeat(bytes) { value = value or ((this[p + it].toInt() and 255) shl (it * 8)) }
     return value
 }
 
-private inline fun ByteArray.chunks(offset: Int = 0, block: (String, Int, Int) -> Unit) {
+internal inline fun ByteArray.chunks(offset: Int = 0, block: (String, Int, Int) -> Unit) {
     val length = le(offset + 4)
     require(length in 4..size - offset - 8 && tag(offset) == "RIFF" && tag(offset + 8) == "WEBP") { INVALID }
     val end = offset + length + 8
@@ -210,21 +273,21 @@ private inline fun ByteArray.chunks(offset: Int = 0, block: (String, Int, Int) -
     require(p == end) { INVALID }
 }
 
-private fun ByteArrayOutputStream.le(value: Int, bytes: Int = 4) {
+internal fun ByteArrayOutputStream.le(value: Int, bytes: Int = 4) {
     repeat(bytes) { write(value ushr (it * 8)) }
 }
 
-private fun ByteArrayOutputStream.header(type: String, size: Int) {
+internal fun ByteArrayOutputStream.header(type: String, size: Int) {
     write(type.toByteArray(Charsets.US_ASCII))
     le(size)
 }
 
-private fun ByteArrayOutputStream.extended(flags: Int, w: Int, h: Int) {
+internal fun ByteArrayOutputStream.extended(flags: Int, w: Int, h: Int) {
     header("VP8X", 10)
     le(flags); le(w - 1, 3); le(h - 1, 3)
 }
 
-private fun riff(body: ByteArrayOutputStream.() -> Unit): ByteArray {
+internal fun riff(body: ByteArrayOutputStream.() -> Unit): ByteArray {
     val out = ByteArrayOutputStream()
     out.write("RIFF....WEBP".toByteArray(Charsets.US_ASCII))
     out.body()
@@ -233,13 +296,15 @@ private fun riff(body: ByteArrayOutputStream.() -> Unit): ByteArray {
     }
 }
 
-private fun animatedWebp(data: ByteArray): Clip {
+private fun animatedWebp(data: ByteArray, sticker: Boolean): Clip {
     class Part(val start: Int, val size: Int, val endMs: Int, val rect: RectF, val flags: Int,
                val width: Int, val height: Int, val key: Boolean)
     val w = data.le(24, 3) + 1
     val h = data.le(27, 3) + 1
-    val bounds = fit(w, h)
-    val scale = 480f / maxOf(w, h)
+    // An exported sticker already includes its margins. Only imported media is fitted.
+    require(!sticker || (data.le(16) == 10 && w == 512 && h == 512)) { INVALID }
+    val bounds = if (sticker) RectF(0f, 0f, 512f, 512f) else fit(w, h)
+    val scale = if (sticker) 1f else 480f / maxOf(w, h)
     // Repackaging individual patches drops container-level EXIF. Orient the whole canvas once.
     val orientation = if (data[20].toInt() and 8 == 0) 1 else try {
         ExifInterface(data.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
@@ -255,7 +320,9 @@ private fun animatedWebp(data: ByteArray): Clip {
             val width = data.le(p + 6, 3) + 1
             val height = data.le(p + 9, 3) + 1
             require(x + width <= w && y + height <= h) { INVALID }
-            val delay = data.le(p + 12, 3).coerceAtLeast(1)
+            val ms = data.le(p + 12, 3)
+            require(!sticker || ms > 0) { INVALID }
+            val delay = ms.coerceAtLeast(1)
             require(delay <= Int.MAX_VALUE - duration) { LARGE }
             duration += delay
             val flags = data.le(p + 15, 1)
@@ -269,13 +336,37 @@ private fun animatedWebp(data: ByteArray): Clip {
         }
     }
     require(parts.isNotEmpty()) { INVALID }
+    val rate = (parts.size * 1000f / duration).roundToInt()
+    fun index(time: Int): Int {
+        // Find the first exclusive end strictly after this millisecond.
+        val i = parts.binarySearchBy(time + 1) { it.endMs }
+        return if (i < 0) i.inv() else i
+    }
+    fun decodePart(part: Part): Bitmap {
+        val image = riff {
+            if (data.tag(part.start) == "ALPH") extended(0x10, part.width, part.height)
+            write(data, part.start, part.size)
+        }
+        val exact = if (sticker) Size(part.width, part.height) else null
+        return decode(ImageDecoder.createSource(ByteBuffer.wrap(image)), exact)
+    }
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    if (sticker && orientation == ExifInterface.ORIENTATION_NORMAL && parts.all { it.flags == 3 }) {
+        // The encoder replaces a patch and clears it on disposal. Draw that patch
+        // straight onto the fresh output rather than copying a second 512² canvas.
+        paint.blendMode = BlendMode.SRC
+        return Clip(duration, fps = rate) { canvas, time ->
+            val part = parts[index(time)]
+            val patch = decodePart(part)
+            try { canvas.drawBitmap(patch, null, part.rect, paint) } finally { patch.recycle() }
+        }
+    }
     val composite = blank()
     val surface = Canvas(composite)
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     val clear = Paint().apply { blendMode = BlendMode.CLEAR }
     var cursor = -1
-    return Clip(duration, composite::recycle, (parts.size * 1000f / duration).roundToInt()) { canvas, time ->
-        val target = parts.indexOfFirst { it.endMs > time }
+    return Clip(duration, composite::recycle, rate) { canvas, time ->
+        val target = index(time)
         // Forward seeks reuse the composite. On rewinds restart at the nearest full replacement.
         if (target < cursor) cursor = -1
         var first = target
@@ -286,11 +377,7 @@ private fun animatedWebp(data: ByteArray): Clip {
         }
         while (cursor < target) {
             val part = parts[cursor + 1]
-            val image = riff {
-                if (data.tag(part.start) == "ALPH") extended(0x10, part.width, part.height)
-                write(data, part.start, part.size)
-            }
-            val patch = decode(ImageDecoder.createSource(ByteBuffer.wrap(image)))
+            val patch = decodePart(part)
             try {
                 if (cursor >= 0 && parts[cursor].flags and 1 != 0) surface.drawRect(parts[cursor].rect, clear)
                 paint.blendMode = if (part.flags and 2 != 0) BlendMode.SRC else BlendMode.SRC_OVER
@@ -310,179 +397,5 @@ private fun animatedWebp(data: ByteArray): Clip {
             }
         }
         canvas.drawBitmap(composite, 0f, 0f, null)
-    }
-}
-
-object Webp {
-    private const val STATIC_LIMIT = 100_000
-    private const val ANIMATION_LIMIT = 500_000
-    private data class Packet(val left: Int, val top: Int, val width: Int, val height: Int, val data: ByteArray) {
-        val size get() = 24 + data.size
-        fun same(other: Packet) = left == other.left && top == other.top && width == other.width &&
-            height == other.height && data.contentEquals(other.data)
-    }
-    private class Level(val quality: Int, val detail: Int = 512, val alpha: Int = 100)
-    private val levels = arrayOf(Level(82), Level(65), Level(48), Level(32), Level(21), Level(14),
-        Level(9), Level(6), Level(4, 512, 95), Level(3, 512, 90), Level(2, 512, 85),
-        Level(1, 400, 75), Level(0, 300, 65), Level(0, 192, 50), Level(0, 112, 35))
-
-    init { System.loadLibrary("sticker") }
-    private external fun encodePatch(bitmap: Bitmap, quality: Int, detail: Int, alphaQuality: Int): ByteArray?
-
-    fun encode(out: File, animated: Boolean, motion: Motion, frame: (Int, Int) -> Bitmap, progress: (Float) -> Unit = {}) {
-        progress(0f)
-        val bytes = if (animated) animation(motion, frame, progress) else still(frame(0, 1), progress)
-        val tmp = File.createTempFile("sticker-", ".part", out.absoluteFile.parentFile)
-        try {
-            tmp.writeBytes(bytes)
-            require(tmp.renameTo(out)) { "Não foi possível salvar a figurinha. Confira o espaço disponível." }
-        } finally { tmp.delete() }
-        progress(1f)
-    }
-
-    private fun compressed(bitmap: Bitmap, q: Int, detail: Int = 512): ByteArray {
-        require(bitmap.width == 512 && bitmap.height == 512) { ENCODE_ERROR }
-        val out = ByteArrayOutputStream()
-        val format = if (q < 0) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
-        val input = if (detail == 512) bitmap else {
-            val small = Bitmap.createScaledBitmap(bitmap, detail, detail, true)
-            try { Bitmap.createScaledBitmap(small, 512, 512, true) } finally { small.recycle() }
-        }
-        try { require(input.compress(format, if (q < 0) 60 else q, out)) { ENCODE_ERROR } }
-        finally { if (input !== bitmap) input.recycle() }
-        return out.toByteArray()
-    }
-
-    private fun still(bitmap: Bitmap, progress: (Float) -> Unit): ByteArray {
-        try {
-            // Lossless first for illustrations, text and flat colours.
-            val levels = intArrayOf(-1, 94, 83, 69, 48, 34, 24)
-            for ((i, q) in levels.withIndex()) {
-                val bytes = compressed(bitmap, q, if (i == levels.lastIndex) 256 else 512)
-                if (bytes.size <= STATIC_LIMIT) return bytes
-                progress((i + 1f) / (levels.size + 1))
-            }
-            throw IllegalArgumentException(SIZE_ERROR)
-        } finally { bitmap.recycle() }
-    }
-
-    private fun packet(bitmap: Bitmap, index: Int): Packet {
-        val level = levels[index]
-        val bytes = requireNotNull(encodePatch(bitmap, level.quality, level.detail, level.alpha)) { ENCODE_ERROR }
-        // The first six bytes describe the cropped frame. WebP stores offsets in pairs of pixels.
-        val out = ByteArrayOutputStream(bytes.size)
-        var image = false
-        bytes.chunks(6) { type, p, size ->
-            if (type == "ALPH" || type == "VP8 " || type == "VP8L") {
-                out.write(bytes, p - 8, 8 + size + (size and 1))
-                if (type != "ALPH") image = true
-            }
-        }
-        require(image) { ENCODE_ERROR }
-        return Packet(bytes.le(0, 1), bytes.le(1, 1), bytes.le(2, 2), bytes.le(4, 2), out.toByteArray())
-    }
-
-    // Probe a single sample, then steer quality by rolling packet size. Never run the
-    // decoder, segmentation, layers or filters again to meet the file-size budget.
-    private fun animation(m: Motion, frame: (Int, Int) -> Bitmap, progress: (Float) -> Unit): ByteArray {
-        val duration = m.durationMs.coerceIn(100, 10_000)
-        var count = frameCount(m)
-        val packets = ArrayList<Packet>(count)
-        val budget = ANIMATION_LIMIT - 44
-        var target = budget / count
-        val first = frame(0, count)
-        var level = 0
-        try {
-            var sample = packet(first, level)
-            while (sample.size > target && level < levels.lastIndex) {
-                // On long clips, avoid decoding hundreds of samples that could never
-                // fit. Preserve full resolution until adjusting cadence is insufficient.
-                if (level == 9 && sample.size > target * 1.12f) {
-                    val floor = minOf(count, maxOf(2, (duration * 15 + 999) / 1000))
-                    count = (budget / sample.size).coerceIn(floor, count)
-                    target = budget / count
-                    if (sample.size <= target) break
-                }
-                val step = if (sample.size > target * 2 && level < 6) 2 else 1
-                level = minOf(level + step, levels.lastIndex)
-                sample = packet(first, level)
-            }
-            packets += sample
-        } finally { first.recycle() }
-        progress(1f / count)
-        // At most two in-flight encodes and one bitmap on the producer. Only the
-        // producer touches Frames/Canvas, so temporal dependencies stay ordered.
-        val workers = Executors.newFixedThreadPool(2)
-        val pending = ArrayDeque<Future<Packet>>()
-        var used = packets.first().size
-        var average = used.toFloat()
-        fun consume() {
-            val item = pending.removeFirst().get()
-            packets += item
-            used += item.size
-            average += .35f * (item.size - average)
-            val left = count - packets.size
-            if (left > 0 && packets.size % 4 == 0) {
-                val aim = ((ANIMATION_LIMIT - 44 - used) / left).coerceIn(target * 3 / 4, target * 5 / 4)
-                if (average > aim * 1.015f && level < levels.lastIndex) level++
-                else if (average < aim * .8f && level > 0) level--
-            }
-            progress(packets.size.toFloat() / (count + 1))
-        }
-        try {
-            for (i in 1 until count) {
-                val bitmap = frame(i * duration / count, count)
-                val index = level
-                pending += workers.submit<Packet> {
-                    try {
-                        val part = packet(bitmap, index)
-                        // A cut to a much busier scene cannot consume the entire budget.
-                        if (part.size > target * 2 && index < levels.lastIndex)
-                            packet(bitmap, minOf(index + 3, levels.lastIndex)) else part
-                    } finally { bitmap.recycle() }
-                }
-                if (pending.size >= 2) consume()
-            }
-            while (pending.isNotEmpty()) consume()
-        } finally { workers.shutdown() }
-        return mux(packets, duration)
-    }
-
-    private fun mux(packets: List<Packet>, duration: Int): ByteArray {
-        // Only thin out already-compressed packets as a last resort. Retain both ramp
-        // endpoints, distribute durations evenly and do not degrade into a slideshow.
-        val minimum = minOf(packets.size, maxOf(2, (duration * 12 + 999) / 1000))
-        for (count in packets.size downTo minimum) {
-            val selected = ArrayList<Packet>(count)
-            val delays = IntArray(count)
-            var bytes = 44
-            for (i in 0 until count) {
-                val item = packets[(i * (packets.size - 1) + (count - 1) / 2) / (count - 1)]
-                val previous = selected.lastOrNull()
-                val delay = (i + 1) * duration / count - i * duration / count
-                if (previous != null && (i < count - 1 || selected.size > 1) && previous.same(item)) {
-                    delays[selected.lastIndex] += delay
-                } else {
-                    selected += item
-                    delays[selected.lastIndex] = delay
-                    bytes += item.size
-                }
-                if (bytes > ANIMATION_LIMIT) break
-            }
-            if (bytes > ANIMATION_LIMIT) continue
-            val result = riff {
-                extended(0x12, 512, 512)
-                header("ANIM", 6); le(0); le(0, 2)
-                selected.forEachIndexed { i, item ->
-                    header("ANMF", 16 + item.data.size)
-                    le(item.left, 3); le(item.top, 3); le(item.width - 1, 3); le(item.height - 1, 3)
-                    le(delays[i], 3); write(3) // clear after display; replace rectangle without blending
-                    write(item.data)
-                }
-            }
-            require(result.size == bytes) { ENCODE_ERROR }
-            return result
-        }
-        throw IllegalArgumentException(SIZE_ERROR)
     }
 }

@@ -1,20 +1,11 @@
 package com.tchello.descola
 
-import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Shader
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.media.MediaPlayer
-import android.widget.ImageView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -37,25 +28,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,11 +62,14 @@ internal fun StickerPreview(
     val hasSound = sticker.edit.sound != null
     var menu by remember(sticker.id) { mutableStateOf(false) }
     var deleting by rememberSaveable(sticker.id) { mutableStateOf(false) }
-    var animate by rememberSaveable { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle == Lifecycle.State.RESUMED && settled && !deleting && !menu
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet,
         sheetMaxWidth = 540.dp, containerColor = colors.surface) {
+        val window = LocalWindowInfo.current
+        val playback = rememberStickerPlayback(sticker, pack.animated) {
+            window.isWindowFocused && sheet.targetValue != SheetValue.Hidden && !deleting && !menu &&
+                pager.settledPage == page && !pager.isScrollInProgress
+        }
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${page + 1} de ${items.size}", Modifier.weight(1f).clearAndSetSemantics {
                 heading()
@@ -129,8 +114,10 @@ internal fun StickerPreview(
                 HorizontalPager(state = pager, key = { items[it].id },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).height((maxWidth - side).coerceIn(96.dp, 336.dp))) { i ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        StickerPicture(items[i], Modifier.fillMaxHeight().aspectRatio(1f), full = true,
-                            playing = animate && i == page && !deleting && !menu)
+                        val size = Modifier.fillMaxHeight().aspectRatio(1f)
+                        val frame = if (i == page) playback.picture else null
+                        if (frame != null) Image(frame, null, size)
+                        else StickerPicture(items[i], size, full = true)
                     }
                 }
                 if (many) {
@@ -152,16 +139,7 @@ internal fun StickerPreview(
                         Text(sticker.edit.emojis.joinToString("  "), style = type.titleLarge, textAlign = TextAlign.Center)
                     }
                     if (pack.animated || hasSound) {
-                        PreviewActions(stacked) { button ->
-                            if (pack.animated) TextButton({ animate = !animate }, button.heightIn(min = 48.dp)
-                                .semantics { stateDescription = if (animate) "Animação ativa" else "Animação parada" },
-                                contentPadding = PaddingValues(8.dp)) {
-                                Icon(if (animate) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (animate) "Parar" else "Animar")
-                            }
-                            if (hasSound) key(sticker.id, sticker.revision) { StickerSound(sticker, active, button) }
-                        }
+                        PreviewControls(playback, pack.animated, sticker.edit.sound, stacked, enabled = settled && !menu && !deleting)
                     }
                     PreviewActions(stacked) { button ->
                         Button({ dismiss(); onEdit(sticker) }, button.heightIn(min = 52.dp), enabled = settled,
@@ -236,90 +214,84 @@ private fun Bitmap.libraryPhoto(): Bitmap {
 }
 
 @Composable
-internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean = false,
-    playing: Boolean = false, thumbnail: Boolean = false) {
+internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean = false, thumbnail: Boolean = false) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     key(sticker.revision, full, thumbnail) {
-        val picture by produceState<Result<Drawable>?>(null) {
+        val picture by produceState<Result<Bitmap>?>(null) {
             value = withContext(Dispatchers.IO) {
                 runCatching {
                     val source = ImageDecoder.createSource(File(assetsFor(context, sticker), "sticker.webp"))
-                    if (full) ImageDecoder.decodeDrawable(source) else {
-                        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                            decoder.setTargetSampleSize(2)
-                            if (thumbnail) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        }
-                        (if (thumbnail) bitmap.libraryPhoto() else bitmap).toDrawable(resources)
+                    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                        if (!full) decoder.setTargetSampleSize(2)
+                        if (thumbnail) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     }
+                    if (thumbnail) bitmap.libraryPhoto() else bitmap
                 }
             }
         }
         Box(modifier, contentAlignment = Alignment.Center) {
-            when (val image = picture?.getOrNull()) {
-                is BitmapDrawable -> Image(image.bitmap.asImageBitmap(), null, Modifier.fillMaxSize())
-                is AnimatedImageDrawable -> {
-                    AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
-                        modifier = Modifier.fillMaxSize(), onReset = null, onRelease = { it.setImageDrawable(null) },
-                        update = { if (it.drawable !== image) it.setImageDrawable(image) })
-                    if (playing) LifecycleResumeEffect(image) {
-                        image.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        image.start()
-                        onPauseOrDispose { image.stop() }
-                    }
-                }
-                else -> if (picture != null) Icon(Icons.Rounded.BrokenImage, "Prévia indisponível",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            val image = picture?.getOrNull()
+            if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize())
+            else if (picture != null) Icon(Icons.Rounded.BrokenImage, "Prévia indisponível",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun StickerSound(sticker: Sticker, active: Boolean, modifier: Modifier) {
-    val context = LocalContext.current
-    var playing by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!active) playing = false }
-    if (active && playing) LaunchedEffect(sticker.revision) {
-        val audio = context.getSystemService(AudioManager::class.java)
-        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(attributes).setOnAudioFocusChangeListener { if (it < 0) playing = false }.build()
-        val player = MediaPlayer()
-        try {
-            check(audio?.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-            player.setAudioAttributes(attributes)
-            player.setOnCompletionListener { playing = false }
-            player.setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
-            player.setOnPreparedListener {
-                if (playing) try { it.start() } catch (_: IllegalStateException) { failed = true; playing = false }
+private fun PreviewSeek(playback: StickerPlayback, enabled: Boolean) {
+    val ms by remember(playback) { derivedStateOf {
+        if (playback.playing) playback.position / 100 * 100 else playback.position
+    } }
+    val duration = playback.duration
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Slider(ms.toFloat(), playback::seek, Modifier.weight(1f).semantics {
+            contentDescription = "Posição na animação"
+            stateDescription = "${seconds(ms)} de ${seconds(duration)}"
+        }, enabled = enabled, valueRange = 0f..(duration - 1).toFloat())
+        Text(seconds(ms), Modifier.padding(start = 8.dp),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+    }
+}
+
+@Composable
+private fun PreviewControls(playback: StickerPlayback, animated: Boolean, sound: Sound?, stacked: Boolean, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    if (animated) PreviewActions(stacked) { button ->
+        TextButton(playback::togglePlay, button.heightIn(min = 48.dp), enabled = enabled,
+            contentPadding = PaddingValues(8.dp)) {
+            Icon(if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+            Spacer(Modifier.width(6.dp))
+            Text(if (playback.playing) "Pausar" else "Reproduzir", textAlign = TextAlign.Center)
+        }
+        if (sound != null) {
+            val audible = playback.audible
+            FilledTonalButton(playback::toggleSound, button.heightIn(min = 48.dp).semantics {
+                stateDescription = if (audible) "Som ativado" else "Som desativado"
+            }, enabled = enabled, contentPadding = PaddingValues(8.dp),
+                colors = if (audible) ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer) else ButtonDefaults.filledTonalButtonColors()) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (audible) "Silenciar" else "Ativar som", textAlign = TextAlign.Center)
             }
-            withContext(Dispatchers.IO) { player.setDataSource(File(assetsFor(context, sticker), "sound.opus").path) }
-            player.prepareAsync()
-            awaitCancellation()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-            playing = false
-        } finally {
-            player.release()
-            audio?.abandonAudioFocusRequest(focus)
         }
     }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton({ failed = false; playing = !playing }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            enabled = active, contentPadding = PaddingValues(8.dp),
-            colors = ButtonDefaults.textButtonColors(
-                containerColor = if (playing) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                contentColor = if (playing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-            )) {
-            Icon(if (playing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null)
+    if (animated && playback.duration > 1) PreviewSeek(playback, enabled)
+    if (sound != null && (!animated || sound.durationMs > playback.duration)) {
+        TextButton(playback::toggleListen, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = enabled, contentPadding = PaddingValues(8.dp)) {
+            Icon(if (playback.listening) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null)
             Spacer(Modifier.width(6.dp))
-            Text(if (playing) "Parar som" else "Ouvir som", textAlign = TextAlign.Center)
+            Text(when {
+                playback.listening -> "Parar som"
+                animated -> "Ouvir trecho inteiro"
+                else -> "Ouvir som"
+            }, textAlign = TextAlign.Center)
         }
-        if (failed) Text("Falha ao tocar o som", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+    }
+    playback.problem?.let {
+        Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, color = colors.error, textAlign = TextAlign.Center)
     }
 }

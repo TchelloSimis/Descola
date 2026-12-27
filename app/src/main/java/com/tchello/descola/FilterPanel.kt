@@ -37,7 +37,7 @@ private fun swatches(s: EditorSession, keys: List<String>): Map<String, ImageBit
     LaunchedEffect(s) {
         val edit = s.edit
         val base = edit.copy(fx = emptyList())
-        val ms = s.time
+        val ms = s.visualTime
         val shown = s.preview?.takeIf { edit.fx.isEmpty() && s.mode == PreviewMode.Result }?.asAndroidBitmap()
         withContext(Dispatchers.Default) {
             val matte = lazy { if (base.mask.auto) BitmapFactory.decodeFile(s.work.maskFile.path) else null }
@@ -175,7 +175,7 @@ internal fun FilterPanel(s: EditorSession) {
         if (s.work.animated) {
             Option("Variar", current.end != null, Icons.Rounded.Timeline) {
                 s.commit(replace(current.copy(end = if (current.end == null) 100 - current.amount else null)))
-                s.playing = true
+                s.autoplay()
             }
         }
     }

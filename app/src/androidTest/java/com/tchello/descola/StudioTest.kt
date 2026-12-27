@@ -55,12 +55,18 @@ class StudioTest {
         val inverted = Mask(inverted = true)
         assertEquals(255, Color.alpha(Art.mask(raw, inverted, null, previewPercent = 100).getPixel(256,256)))
         assertEquals(0, Color.alpha(Art.mask(raw, inverted, null).getPixel(256,256)))
-        val edit = Edit(mask = erase.copy(strokes = erase.strokes + pen), texts = listOf(Caption("Café")),
+        val keep = AlphaHint(256f, 256f, true)
+        val remove = AlphaHint(212f, 256f, false)
+        val edit = Edit(mask = erase.copy(strokes = erase.strokes + pen, hints = listOf(keep, remove)),
+            texts = listOf(Caption("Café")),
             fx = listOf(FilterStep("fry", 48), FilterStep("jpeg", 81)))
         checkpoint(p.work, edit)
         val again = Store(app).recover(store.load().session!!)
         assertEquals(edit, again.work.initial)
-        assertEquals(255, Color.alpha(Art.mask(raw, again.work.initial.mask, ml).getPixel(256,256)))
+        val corrected = Art.mask(raw, again.work.initial.mask, ml)
+        assertEquals(255, Color.alpha(corrected.getPixel(256, 256)))
+        assertTrue(Color.alpha(corrected.getPixel(212, 256)) < 16)
+        corrected.recycle()
         val saved = store.save(again, edit, Pack(name="Café", author="Ana", animated=false)) {}.packs.single()
         val output = File(assetsFor(app, saved.stickers.single()), "sticker.webp")
         assertTrue(output.length() in 1..100000); assertNull(store.load().session)
@@ -104,6 +110,26 @@ class StudioTest {
                 assertTrue(strong.sameAs(render(key, 95)))
             }
             weak.recycle(); strong.recycle()
+        }
+    }
+
+    @Test fun continuousCutIgnoresOldBrushAndSurvivesSeeking() {
+        val work = store.begin(null, true, false, 0f) { dst ->
+            instrumentation.context.assets.open("pan.mp4").use { it.copyBounded(dst) }
+        }.work
+        val old = Stroke(listOf(Pt(256f, 256f)), size = 120f, erase = true)
+        val mask = Mask(auto = true, perFrame = true, strokes = listOf(old), continuous = true)
+        val edit = work.initial.copy(mask = mask)
+        Frames(work.source).use { frames ->
+            val fallback = frames.frame(0).apply { eraseColor(Color.WHITE) }
+            val first = composite(app, work, frames, edit, fallback, 100)
+            val next = composite(app, work, frames, edit, fallback, 500)
+            val clean = composite(app, work, frames, edit.copy(mask = mask.copy(strokes = emptyList())), fallback, 100)
+            assertFalse(first.sameAs(next))
+            assertTrue(first.sameAs(clean))
+            val fixed = composite(app, work, frames, edit.copy(mask = mask.copy(perFrame = false, continuous = false)), fallback, 100)
+            assertEquals(0, Color.alpha(fixed.getPixel(256, 256)))
+            first.recycle(); next.recycle(); clean.recycle(); fixed.recycle(); fallback.recycle()
         }
     }
 

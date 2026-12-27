@@ -13,16 +13,19 @@ import kotlin.math.sqrt
  * scoped to one media reader and compares alpha bytes, not just image bounds. */
 internal class OutlineCache {
     private var radius = -1f
+    private var rowBytes = 0
     private var previous: ByteArray? = null
     private var expanded: ByteArray? = null
 
+    @Synchronized
     fun outline(pixels: ByteArray, stride: Int, height: Int, edge: Float): ByteArray {
-        if (radius == edge && pixels.contentEquals(previous)) return checkNotNull(expanded)
+        if (radius == edge && rowBytes == stride && pixels.contentEquals(previous)) return checkNotNull(expanded)
         val result = pixels.copyOf()
         expand(result, stride, height, edge)
         previous = pixels
         expanded = result
         radius = edge
+        rowBytes = stride
         return result
     }
 }
@@ -61,10 +64,23 @@ private fun expand(alpha: ByteArray, w: Int, h: Int, radius: Float) {
     val coverage = IntArray(far + 1) { d ->
         ((radius + 1f - sqrt(d.toFloat())) * 255f).roundToInt().coerceIn(0, 255)
     }
-    val horizontal = IntArray(alpha.size) { cost[alpha[it].toInt() and 255] }
+    // At the maximum radius (128 px), even the sentinel 129² fits in a Short.
+    val horizontal = ShortArray(alpha.size)
+    val repeated = BooleanArray(h)
     for (y in 0 until h) {
         val start = y * w
         val end = start + w
+        // Rectangular subjects and empty margins often repeat entire alpha rows.
+        if (y > 0) {
+            var x = start
+            while (x < end && alpha[x] == alpha[x - w]) x++
+            if (x == end) {
+                repeated[y] = true
+                horizontal.copyInto(horizontal, start, start - w, start)
+                continue
+            }
+        }
+        for (i in start until end) horizontal[i] = cost[alpha[i].toInt() and 255].toShort()
         for (i in start until end) {
             val seed = cost[alpha[i].toInt() and 255]
             if (seed == far) continue
@@ -72,31 +88,41 @@ private fun expand(alpha: ByteArray, w: Int, h: Int, radius: Float) {
             while (i - step >= start) {
                 val d = seed + step * step
                 if (d >= horizontal[i - step]) break
-                horizontal[i - step] = d
+                horizontal[i - step] = d.toShort()
                 step++
             }
             step = 1
             while (i + step < end) {
                 val d = seed + step * step
                 if (d >= cost[alpha[i + step].toInt() and 255]) break
-                if (d < horizontal[i + step]) horizontal[i + step] = d
+                if (d < horizontal[i + step]) horizontal[i + step] = d.toShort()
                 step++
             }
         }
     }
-    for (i in alpha.indices) alpha[i] = coverage[horizontal[i]].toByte()
-    for (i in horizontal.indices) {
-        val seed = horizontal[i]
-        if (seed == far) continue
-        for (direction in -1..1 step 2) {
-            var j = i + direction * w
+    for (y in 0 until h) {
+        val start = y * w
+        if (repeated[y]) alpha.copyInto(alpha, start, start - w, start)
+        else for (i in start until start + w) alpha[i] = coverage[horizontal[i].toInt()].toByte()
+    }
+    val directions = intArrayOf(-w, w)
+    for (y in 0 until h) for (direction in directions) {
+        // An identical adjacent row always wins at step 1. Still allow other
+        // rows to project through this one: horizontal remains unchanged.
+        if (direction < 0 && (y == 0 || repeated[y])) continue
+        if (direction > 0 && (y == h - 1 || repeated[y + 1])) continue
+        val start = y * w
+        for (i in start until start + w) {
+            val seed = horizontal[i].toInt()
+            if (seed == far) continue
+            var j = i + direction
             var step = 1
             while (j in alpha.indices) {
                 val d = seed + step * step
                 if (d >= horizontal[j]) break
                 val opacity = coverage[d]
                 if (opacity > (alpha[j].toInt() and 255)) alpha[j] = opacity.toByte()
-                j += direction * w
+                j += direction
                 step++
             }
         }

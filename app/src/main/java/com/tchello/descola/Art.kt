@@ -20,18 +20,20 @@ import kotlin.math.sin
 /** Software pixels throughout. No frame, input bitmap or drawing state survives a call. */
 object Art {
     private const val SIDE = 512
-    private const val CENTER = 256f
+    internal const val CENTER = 256f
     private const val MARGIN = 8f
     private fun frame() = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
 
-    private fun Mask.active(autoMask: Bitmap?) = inverted || strokes.isNotEmpty() || (auto && autoMask != null)
+    private fun Mask.active(autoMask: Bitmap?) =
+        inverted || (auto && autoMask != null) || (!isContinuous && strokes.isNotEmpty())
 
     /** Build the matte in source space, then multiply by the *original* alpha exactly once. */
     fun mask(raw: Bitmap, mask: Mask, autoMask: Bitmap?, previewPercent: Int = 0): Bitmap {
         val result = frame()
         val canvas = Canvas(result)
         val bounds = Rect(0, 0, SIDE, SIDE)
-        if (!mask.active(autoMask)) {
+        // At full reveal both normal and inverted mattes pass the entire source.
+        if (previewPercent >= 100 || !mask.active(autoMask)) {
             canvas.drawBitmap(raw, null, bounds, null)
             return result
         }
@@ -48,10 +50,11 @@ object Art {
                 })
             }
             canvas.drawBitmap(autoMask, null, bounds, p)
+            if (!mask.perFrame && mask.hints.isNotEmpty()) refineAlpha(raw, result, mask.hints)
         } else {
             canvas.drawColor(Color.WHITE)
         }
-        canvas.strokes(mask.strokes, matte = true)
+        if (!mask.isContinuous) canvas.strokes(mask.strokes, matte = true)
         if (mask.softness > 0f) {
             val offset = IntArray(2)
             val blurred = result.extractAlpha(Paint().apply {
@@ -67,7 +70,7 @@ object Art {
         // Reveal a fraction of what's missing, before applying the source alpha.
         // A second copy of the source underneath would thicken translucent edges.
         if (previewPercent > 0) {
-            val amount = (previewPercent.coerceAtMost(100) * 255 + 50) / 100
+            val amount = (previewPercent * 255 + 50) / 100
             canvas.drawColor(Color.argb(amount, 255, 255, 255),
                 if (mask.inverted) BlendMode.DST_OUT else BlendMode.DST_OVER)
         }
@@ -86,18 +89,23 @@ object Art {
         } finally {
             alpha.recycle()
         }
-        var left = bitmap.width
+        val width = bitmap.width
+        var left = width
         var top = bitmap.height
         var right = 0
         var bottom = 0
         for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                if ((bytes[y * stride + x].toInt() and 255) <= 16) continue
-                left = min(left, x)
-                top = min(top, y)
-                right = max(right, x + 1)
-                bottom = max(bottom, y + 1)
-            }
+            // Only the outermost covered pixels can extend the bounds of a row.
+            val row = y * stride
+            var x = 0
+            while (x < width && (bytes[row + x].toInt() and 255) <= 16) x++
+            if (x == width) continue
+            left = min(left, x)
+            top = min(top, y)
+            bottom = y + 1
+            x = width
+            while (x > right && (bytes[row + x - 1].toInt() and 255) <= 16) x--
+            right = x
         }
         val side = max(right - left, bottom - top)
         if (side <= 0) return Transform()
@@ -109,17 +117,19 @@ object Art {
     internal fun render(raw: Bitmap, edit: Edit, autoMask: Bitmap?, timeMs: Int = 0, outline: OutlineCache? = null): Bitmap {
         val look = edit.look
         val t = edit.transform
+        val pose = pose(edit.motion, timeMs)
         val border = if (Color.alpha(look.outlineColor) == 0) 0f else look.outline.coerceIn(0f, 128f)
         val inset = MARGIN + ceil(border)
         val crop = shape(t.crop, max(24f, inset))
-        val subject = frame()
+        val subjectOnly = Color.alpha(look.background) == 0 && look.shadow <= 0f
         val source = if (edit.mask.active(autoMask)) mask(raw, edit.mask, autoMask) else raw
+        val subject = frame()
         try {
             Canvas(subject).apply {
                 val saved = save()
                 clipRect(inset, inset, SIDE - inset, SIDE - inset)
                 translate(CENTER, CENTER)
-                motion(edit.motion, timeMs)
+                pose.applyTo(this)
                 translate(t.dx, t.dy)
                 rotate(t.rotation)
                 val zoom = t.scale.coerceIn(.1f, 6f)
@@ -133,11 +143,12 @@ object Art {
                 }
             }
         } finally {
-            if (source !== raw) source.recycle()
+            if (subjectOnly && source !== raw) source.recycle()
         }
         addOutline(subject, border, look.outlineColor, outline)
-        val result = if (Color.alpha(look.background) == 0 && look.shadow <= 0f) subject else {
-            val composite = frame()
+        val result = if (subjectOnly) subject else {
+            // The masked copy is no longer sampled. Reuse its storage, never the input.
+            val composite = if (source === raw) frame() else source.apply { eraseColor(Color.TRANSPARENT) }
             try {
                 Canvas(composite).apply {
                     margin()
@@ -155,11 +166,12 @@ object Art {
             }
             composite
         }
+        if (edit.ink.isEmpty() && edit.texts.isEmpty()) return result
         Canvas(result).apply {
             margin()
             if (edit.animateLayers) {
                 translate(CENTER, CENTER)
-                motion(edit.motion, timeMs)
+                pose.applyTo(this)
                 translate(-CENTER, -CENTER)
             }
             if (edit.ink.isNotEmpty()) {
@@ -176,6 +188,7 @@ object Art {
     private fun Canvas.margin() { clipRect(MARGIN, MARGIN, SIDE - MARGIN, SIDE - MARGIN) }
 
     private fun shape(kind: String, inset: Float): Path? {
+        if (kind == "none") return null
         val r = CENTER - inset
         val end = SIDE - inset
         return Path().apply {
@@ -212,33 +225,37 @@ object Art {
         }
     }
 
-    // One periodic pose around the fitted composition, not the original photo's center.
-    // The frame, captions and ink stay registered in final canvas coordinates.
-    private fun Canvas.motion(m: Motion, timeMs: Int) {
+    // The editor inverts this same pose about CENTER. Keep the order of Canvas
+    // operations: scale in local axes, rotate, then shift in the frame.
+    internal class Pose(val scaleX: Float = 1f, val scaleY: Float = scaleX, val rotation: Float = 0f,
+                        val dx: Float = 0f, val dy: Float = 0f) {
+        fun applyTo(canvas: Canvas) {
+            if (dx != 0f || dy != 0f) canvas.translate(dx, dy)
+            if (rotation != 0f) canvas.rotate(rotation)
+            if (scaleX != 1f || scaleY != 1f) canvas.scale(scaleX, scaleY)
+        }
+    }
+
+    internal val still = Pose()
+
+    internal fun pose(m: Motion, timeMs: Int): Pose {
         val k = m.intensity.coerceIn(0f, 2f)
-        if (m.effect == "none" || k == 0f) return
+        if (m.effect == "none" || k == 0f) return still
         val duration = m.durationMs.coerceIn(100, 10_000)
         val phase = Math.floorMod(timeMs, duration).toFloat() / duration
         val a = phase * (2 * Math.PI).toFloat()
         val wave = sin(a)
         val beat = .5f - .5f * cos(a)
-        when (m.effect) {
-            "pulse" -> {
-                val s = 1f - .15f * k * beat * beat
-                scale(s, s)
-            }
-            "swing" -> {
-                val s = 1f - .09f * k * wave * wave
-                rotate(12f * k * wave)
-                scale(s, s)
-            }
+        return when (m.effect) {
+            "pulse" -> Pose(1f - .15f * k * beat * beat)
+            "swing" -> Pose(1f - .09f * k * wave * wave, rotation = 12f * k * wave)
             "jump" -> {
                 // Anticipate and land with a compression about the feet, then lift.
                 val lift = ((beat - .24f) / .76f).coerceAtLeast(0f)
                 val prep = (beat / .24f).coerceAtMost(1f)
                 val squash = .4f * k * prep * (1f - prep)
-                translate(0f, 220f * squash - 44f * k * lift)
-                scale(1f - .19f * k * lift, 1f - .19f * k * lift - squash)
+                val s = 1f - .19f * k * lift
+                Pose(s, s - squash, dy = 220f * squash - 44f * k * lift)
             }
             "spin" -> {
                 // Make room for the diagonal once, not four pulses per revolution.
@@ -246,19 +263,15 @@ object Art {
                 val angle = a - (.9f - .4f * k) * wave
                 val ease = (beat * 8f).coerceAtMost(1f)
                 val room = 1f - .293f * ease * (2f - ease)
-                rotate(Math.toDegrees(angle.toDouble()).toFloat())
-                scale(room, room)
+                Pose(room, rotation = Math.toDegrees(angle.toDouble()).toFloat())
             }
             "shake" -> {
                 val force = k * beat
-                translate(14f * force * sin(4f * a + .6f), 6f * force * sin(3f * a))
-                rotate(4f * force * sin(3f * a - .5f))
-                scale(1f - .08f * force, 1f - .08f * force)
+                Pose(1f - .08f * force, rotation = 4f * force * sin(3f * a - .5f),
+                    dx = 14f * force * sin(4f * a + .6f), dy = 6f * force * sin(3f * a))
             }
-            "zoom" -> {
-                val s = 1f + .32f * k * beat
-                scale(s, s)
-            }
+            "zoom" -> Pose(1f + .32f * k * beat)
+            else -> still
         }
     }
 }

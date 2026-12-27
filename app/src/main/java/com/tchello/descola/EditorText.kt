@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.focus.FocusRequester
@@ -64,34 +66,65 @@ internal fun CaptionDialog(s: EditorSession, index: Int) {
 }
 
 @Composable
-internal fun CaptionPanel(s: EditorSession) {
+internal fun CaptionPanel(s: EditorSession, panel: EditorPanel) {
     val e = s.edit
     val i = s.layer
     val c = e.texts.getOrNull(i)
-    Strip {
-        FilledTonalButton(enabled = e.texts.size < 100, onClick = { s.writing = -1 },
+    if (c != null && panel.page == EditorPage.Format) {
+        ToolChoices {
+            FilledIconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(Icons.Rounded.FormatBold, "Negrito") }
+            FilledIconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(Icons.Rounded.FormatItalic, "Itálico") }
+        }
+        Strip {
+            for ((font, label) in listOf("sans-serif" to "Padrão", "sans-serif-black" to "Pesada", "serif" to "Serifa",
+                "cursive" to "Manuscrita", "monospace" to "Mono", "sans-serif-condensed" to "Estreita")) {
+                Option(label, c.font == font) { s.commit(s.caption(c.copy(font = font))) }
+            }
+        }
+        Palette("Contorno", c.edge, clear = true) { s.commit(s.caption(c.copy(edge = it))) }
+        s.Adjust("Espessura", c.edgeWidth, 0f..18f) { s.caption(c.copy(edgeWidth = it)) }
+        Palette("Fundo do texto", c.fill, clear = true) { s.commit(s.caption(c.copy(fill = it))) }
+        return
+    }
+    if (c != null && panel.page == EditorPage.Layer) {
+        s.Adjust("Giro", c.rotation, -180f..180f, "${c.rotation.roundToInt()}°") { s.caption(c.copy(rotation = it.roundToInt().toFloat())) }
+        s.Adjust("Horizontal", c.x, 0f..512f) { s.caption(c.copy(x = it)) }
+        s.Adjust("Vertical", c.y, 0f..512f) { s.caption(c.copy(y = it)) }
+        ToolChoices {
+            TextButton(enabled = e.texts.size < 100, onClick = {
+                val duplicate = c.copy(x = (c.x + 16).coerceAtMost(460f), y = (c.y + 40).coerceAtMost(460f))
+                s.commit(e.copy(texts = e.texts + duplicate))
+                s.layer = s.edit.texts.lastIndex
+            }) { Text("Duplicar") }
+            TextButton(enabled = i != e.texts.lastIndex, onClick = {
+                s.commit(e.copy(texts = e.texts.filterIndexed { at, _ -> at != i } + c))
+                s.layer = s.edit.texts.lastIndex
+            }) { Text("Trazer para frente") }
+            IconButton(onClick = {
+                s.commit(e.copy(texts = e.texts.filterIndexed { j, _ -> i != j }))
+                panel.show(null)
+            }) { Icon(Icons.Rounded.DeleteOutline, "Excluir texto") }
+        }
+        return
+    }
+    ToolChoices {
+        FilledTonalButton(enabled = e.texts.size < 100, onClick = { s.original = false; s.writing = -1 },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Camada")
+            Text("Nova camada")
         }
-        if (c != null) {
-            TextButton(onClick = { s.writing = i }) { Text("Editar") }
-            FilledIconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(Icons.Rounded.FormatBold, "Negrito") }
-            FilledIconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(Icons.Rounded.FormatItalic, "Itálico") }
-            IconButton(onClick = { s.commit(e.copy(texts = e.texts.filterIndexed { j, _ -> i != j })) }) {
-                Icon(Icons.Rounded.DeleteOutline, "Excluir texto")
-            }
-        }
+        if (c != null) TextButton(onClick = { s.original = false; s.writing = i }) { Text("Editar") }
     }
     if (c == null) return
     if (e.texts.size > 1) Strip {
         e.texts.forEachIndexed { at, layer ->
             val colors = MaterialTheme.colorScheme
-            FilterChip(at == i, { s.layer = at }, label = {
+            FilterChip(at == i, { s.original = false; s.layer = at }, label = {
                 Text(layer.text, Modifier.widthIn(max = 108.dp), maxLines = 1,
                     fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
-            }, shape = if (at == i) CircleShape else RoundedCornerShape(12.dp), border = null,
+            }, modifier = Modifier.semantics { stateDescription = "Camada ${at + 1} de ${e.texts.size}" },
+                shape = if (at == i) CircleShape else RoundedCornerShape(12.dp), border = null,
                 colors = FilterChipDefaults.filterChipColors(containerColor = colors.surfaceContainerHigh,
                     labelColor = colors.onSurfaceVariant, selectedContainerColor = colors.primary,
                     selectedLabelColor = colors.onPrimary))
@@ -99,28 +132,9 @@ internal fun CaptionPanel(s: EditorSession) {
     }
     Palette("Cor", c.color) { s.commit(s.caption(c.copy(color = it))) }
     s.Adjust("Tamanho", c.size, 10f..196f) { s.caption(c.copy(size = it)) }
-    Strip {
-        for ((font, label) in listOf("sans-serif" to "Padrão", "sans-serif-black" to "Pesada", "serif" to "Serifa",
-            "cursive" to "Manuscrita", "monospace" to "Mono", "sans-serif-condensed" to "Estreita")) {
-            Option(label, c.font == font) { s.commit(s.caption(c.copy(font = font))) }
-        }
-    }
-    Palette("Contorno", c.edge) { s.commit(s.caption(c.copy(edge = it))) }
-    s.Adjust("Espessura", c.edgeWidth, 0f..18f) { s.caption(c.copy(edgeWidth = it)) }
-    Palette("Fundo", c.fill, clear = true) { s.commit(s.caption(c.copy(fill = it))) }
-    s.Adjust("Giro", c.rotation, -180f..180f, "${c.rotation.roundToInt()}°") { s.caption(c.copy(rotation = it.roundToInt().toFloat())) }
-    s.Adjust("Horizontal", c.x, 0f..512f) { s.caption(c.copy(x = it)) }
-    s.Adjust("Vertical", c.y, 0f..512f) { s.caption(c.copy(y = it)) }
-    Strip {
-        TextButton(enabled = e.texts.size < 100, onClick = {
-            val duplicate = c.copy(x = (c.x + 16).coerceAtMost(460f), y = (c.y + 40).coerceAtMost(460f))
-            s.commit(e.copy(texts = e.texts + duplicate))
-            s.layer = s.edit.texts.lastIndex
-        }) { Text("Duplicar") }
-        TextButton(enabled = i != e.texts.lastIndex, onClick = {
-            s.commit(e.copy(texts = e.texts.filterIndexed { at, _ -> at != i } + c))
-            s.layer = s.edit.texts.lastIndex
-        }) { Text("Trazer para frente") }
+    ToolChoices {
+        PageButton(panel, EditorPage.Format, "Estilo", Icons.Rounded.FormatColorText)
+        PageButton(panel, EditorPage.Layer, "Posição e camada", Icons.Rounded.Layers)
     }
 }
 
@@ -153,7 +167,7 @@ internal fun TagsDialog(s: EditorSession) {
     AlertDialog(onDismissRequest = ::close, title = { Text("Emojis e descrição") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             OutlinedTextField(value, { if (it.length <= 192) value = it }, Modifier.fillMaxWidth(), singleLine = true,
-                shape = RoundedCornerShape(16.dp), label = { Text("Emojis") }, isError = !valid,
+                shape = RoundedCornerShape(16.dp), label = { Text("Emojis de busca") }, isError = !valid,
                 supportingText = { if (valid) FieldCount(selected.orEmpty().size, 3) else Text("Escolha de 1 a 3 emojis.") })
             Strip {
                 for (item in listOf("🙂", "😂", "❤️", "🥰", "😭", "😍", "👍", "🤣", "😅", "😱", "😎", "😡", "🙏", "🥹", "🔥", "🎉")) {

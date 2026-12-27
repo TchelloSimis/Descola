@@ -71,6 +71,15 @@ object AudioClip {
         }
     }
 
+    // The exported Opus already includes the cut, gain and ramps. Some decoders
+    // return the last packet's padding, so also enforce the saved selection length.
+    internal fun exported(file: File, durationMs: Int, job: Job): ShortArray = track(file) { ex, format ->
+        require(durationMs in AUDIO_MIN_MS..AUDIO_LIMIT_MS)
+        val samples = decode(ex, format, 0, job)
+        check(samples.isNotEmpty())
+        if (samples.size > durationMs * PER_MS) samples.copyOf(durationMs * PER_MS) else samples
+    }
+
     internal fun hasTrack(file: File) = runCatching { track(file) { _, _ -> true } }.getOrDefault(false)
 
     internal fun window(work: Work, name: String, startMs: Int, job: Job? = null): AudioWindow {

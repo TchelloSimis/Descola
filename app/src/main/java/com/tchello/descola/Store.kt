@@ -185,7 +185,7 @@ internal class Store(private val app: Context) {
             val initial = if (sticker != null || !animated) edit else edit.copy(motion =
                 if (ms > 0) Motion(durationMs = ms.coerceIn(100, 10000), fps = fps) else Motion(effect = "swing"))
             val session = Session(id, pack?.id, sticker?.id, animated, ms)
-            val work = Work(dir, animated, ms, initial)
+            val work = Work(dir, animated, ms, initial).apply { origin = sticker?.revision }
             checkpoint(work, initial)
             write(shelf.copy(session = session))
             Project(session, work)
@@ -200,37 +200,76 @@ internal class Store(private val app: Context) {
     fun save(project: Project, edit: Edit, pack: Pack, progress: (Float)->Unit): Shelf = preparing {
         require(project.session.id == load().session?.id && project.work.animated == pack.animated)
         val previous = project.session.sticker?.let { id -> pack.stickers.first { it.id == id } }
-        val sticker = render(project.work, edit, progress).copy(id = previous?.id ?: newId(), favorite = previous?.favorite ?: false)
+        val reusable = previous?.takeIf {
+            project.work.origin == it.revision && it.edit.visual() == edit.visual()
+        }
+        val sticker = renderRevision(project.work, edit, reusable, progress)
+            .copy(id = previous?.id ?: newId(), favorite = previous?.favorite ?: false)
         val next = if (previous == null) pack.stickers + sticker else pack.stickers.map { if (it.id == sticker.id) sticker else it }
         update(pack.copy(stickers = next), closeSession = project.session.id)
     }
-    fun render(work: Work, edit: Edit, progress: (Float) -> Unit): Sticker {
+    fun render(work: Work, edit: Edit, progress: (Float) -> Unit) = renderRevision(work, edit, null, progress)
+
+    private fun renderRevision(work: Work, edit: Edit, previous: Sticker?, progress: (Float) -> Unit): Sticker {
         validateFilters(edit.fx, work.animated)
         val sticker = Sticker(newId(), newId(), edit)
         val out = assetsFor(app, sticker)
         check(out.mkdirs())
         try {
             copyOriginals(work.dir, out, edit)
-            val mask = if (edit.mask.auto) requireNotNull(BitmapFactory.decodeFile(work.maskFile.path)) { "Refaça o recorte antes de salvar." } else null
-            try { Frames(work.source).use { frames ->
-                fun frame(ms: Int, count: Int): Bitmap {
-                    val image = composite(app, work, frames, edit, mask, ms)
-                    return applyFilters(image, edit, ms, count) { prior -> composite(app, work, frames, edit, mask, prior) }
-                }
-                // Generate the cover from the encoder's first sample, not a second decode.
-                var cover = false
-                Webp.encode(File(out, "sticker.webp"), work.animated, edit.motion, { ms, count ->
-                    val image = frame(ms, count)
-                    if (!cover) {
-                        try { writeCover(image, out) } catch (e: Exception) { image.recycle(); throw e }
-                        cover = true
-                    }
-                    image
-                }, progress)
-            } } finally { mask?.recycle() }
+            // A sound or metadata change should not transcode an unchanged image. Only
+            // reuse the immutable revision from which this live draft was opened.
+            val existing = previous?.let {
+                val source = assetsFor(app, it)
+                val type = if (work.animated) WhatsAsset.ANIMATED else WhatsAsset.STILL
+                runCatching {
+                    val image = type.checkedFile(source, "Figurinha")
+                    val tray = WhatsAsset.TRAY.checkedFile(source, "Capa")
+                    image to tray
+                }.getOrNull()
+            }
+            if (existing != null) {
+                existing.first.copyTo(File(out, "sticker.webp"))
+                existing.second.copyTo(File(out, "tray.png"))
+                progress(1f)
+            } else renderImage(work, edit, out, progress)
             edit.sound?.let { AudioClip.encode(work, it, File(out, "sound.opus")) }
             return sticker
         } catch (e: Exception) { out.deleteRecursively(); throw e }
+    }
+
+    private fun renderImage(work: Work, edit: Edit, out: File, progress: (Float) -> Unit) {
+        val mask = if (edit.mask.auto) requireNotNull(BitmapFactory.decodeFile(work.maskFile.path)) {
+            "Refaça o recorte antes de salvar."
+        } else null
+        val prepared = work.prepared?.takeIf { it.matches(edit, PreviewMode.Result) }
+        val history = FilterHistory()
+        val photo = if (work.sourceMs == 0 && work.animated) PhotoLayer() else null
+        val reader = lazy { Frames(work.source) }
+        try {
+            fun frame(ms: Int, count: Int): Bitmap {
+                prepared?.copyForExport(ms, count)?.let { return it }
+                val frames = reader.value
+                val image = photo?.render(frames, edit, mask, ms) ?: composite(app, work, frames, edit, mask, ms)
+                return applyFilters(image, edit, ms, count, history) { prior ->
+                    photo?.render(frames, edit, mask, prior)
+                        ?: composite(app, work, frames, edit, mask, prior, reference = true)
+                }
+            }
+            Webp.encode(File(out, "sticker.webp"), work.animated, edit.motion, { ms, count ->
+                val image = frame(ms, count)
+                // A size probe can change the time grid and thus the first temporal reference.
+                if (ms == 0) {
+                    try { writeCover(image, out) } catch (e: Exception) { image.recycle(); throw e }
+                }
+                image
+            }, progress)
+        } finally {
+            history.close()
+            photo?.close()
+            mask?.recycle()
+            if (reader.isInitialized()) reader.value.close()
+        }
     }
     private fun writeCover(first: Bitmap, out: File) {
         val pixels = IntArray(512 * 512)

@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
     }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         when {
-            project != null -> key(project.session.id) { Editor(project.work, vm::finish) { vm.discard(project.session.id) } }
+            project != null -> key(project.session.id) { Editor(project.work, vm.busy == null, vm::finish) { vm.discard(project.session.id) } }
             pack != null -> stateHolder.SaveableStateProvider(pack.id) {
                 PackPage(pack, { vm.opened = null }, vm::update, { vm.remove(pack) }, { vm.sheet = Sheet.SOURCE },
                     { vm.begin(sticker = it) }, { vm.duplicate(pack, it) }, { vm.send(pack, it) },

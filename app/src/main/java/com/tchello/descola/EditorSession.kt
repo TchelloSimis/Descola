@@ -1,5 +1,6 @@
 package com.tchello.descola
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +13,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
@@ -64,16 +66,30 @@ internal class EditorSession(val work: Work, context: Context) {
     var pen by mutableStateOf(EditorNib(12f, 0xffff465c.toInt()))
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
-    var playing by mutableStateOf(work.animated)
+    var hintKeep by mutableStateOf<Boolean?>(null)
+    var cutDrawing by mutableStateOf(false)
+    val canHint get() = !blank && work.sourceMs == 0 && edit.mask.auto && !edit.mask.perFrame
+    var previewMuted by mutableStateOf(true)
+    var seeking by mutableStateOf(false)
+    var playing by mutableStateOf(work.animated && ValueAnimator.areAnimatorsEnabled())
+    fun autoplay() { playing = work.animated && ValueAnimator.areAnimatorsEnabled() }
     var presenting by mutableStateOf(false)
+    var prepareFraction by mutableStateOf<Float?>(null)
     @Volatile var playback: PreviewBuffer? = null
-    val sequence get() = presenting && playing && !busy && live == null
+    val sequence get() = presenting && playing && !busy && !seeking && live == null
     val mode get() = when {
         original -> PreviewMode.Original
         tool == Tool.Cut -> PreviewMode.Mask(cutPreview.opacity)
         else -> PreviewMode.Result
     }
+    // Keep sample-accurate transport time for sound, even within a long video frame.
     var time by mutableIntStateOf(0)
+    val visualTime: Int get() {
+        if (!work.animated) return time
+        val m = edit.motion
+        val count = frameCount(m)
+        return m.previewIndex(time, count) * m.durationMs / count
+    }
     var preview by mutableStateOf<ImageBitmap?>(null)
     val hasPreview by derivedStateOf(structuralEqualityPolicy()) { preview != null }
     var problem by mutableStateOf<String?>(null)
@@ -110,6 +126,8 @@ internal class EditorSession(val work: Work, context: Context) {
     private fun reconcile() {
         layer = layer.coerceIn(if (saved.texts.isEmpty()) -1 else 0, saved.texts.lastIndex)
         time = time.coerceAtMost(saved.motion.durationMs - 1)
+        if (!canHint) hintKeep = null
+        if (saved.mask.isContinuous) cutDrawing = false
     }
 
     fun open(next: Tool?) {
@@ -117,11 +135,13 @@ internal class EditorSession(val work: Work, context: Context) {
         commit()
         original = false
         showingPreviewOptions = false
+        hintKeep = null
+        cutDrawing = false
+        seeking = false
         tool = next
         zoom = 1f
         pan = Offset.Zero
         if (next in listOf(Tool.Cut, Tool.Ink, Tool.Text, Tool.Sound, Tool.Tags)) playing = false
-        if (blank && next in listOf(Tool.Ink, Tool.Text)) time = 0
         if (next == Tool.Text && edit.texts.isEmpty()) writing = -1
     }
 
@@ -153,14 +173,19 @@ internal suspend fun EditorSession.recoverableEdits() {
 
 private suspend fun predict(context: Context, raw: Bitmap, work: Work): Bitmap {
     val result = Cutout.predict(context, raw)
-    currentCoroutineContext().ensureActive()
-    val tmp = File.createTempFile("mask-", ".png", work.dir)
     try {
-        tmp.outputStream().buffered().use { check(result.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         currentCoroutineContext().ensureActive()
-        check(tmp.renameTo(work.maskFile))
-    } finally { tmp.delete() }
-    return result
+        val tmp = File.createTempFile("mask-", ".png", work.dir)
+        try {
+            tmp.outputStream().buffered().use { check(result.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            currentCoroutineContext().ensureActive()
+            check(tmp.renameTo(work.maskFile))
+        } finally { tmp.delete() }
+        return result
+    } catch (e: Exception) {
+        result.recycle()
+        throw e
+    }
 }
 
 private fun Bitmap.emptySource(): Boolean {
@@ -172,9 +197,16 @@ private fun Bitmap.emptySource(): Boolean {
 // One reader, one cached source frame, one pending request, even while scrubbing a video.
 // Only fresh immutable results escape the worker. Compose may still draw a previous result.
 internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Dispatchers.IO) {
+    // A recreated Activity may attach before the previous reader has finished closing.
+    work.renderGate.withLock { renderFrames(context) }
+}
+
+private suspend fun EditorSession.renderFrames(context: Context) {
     var raw: Bitmap? = null
     var alpha: Bitmap? = null
     var frameMs = -1
+    val history = FilterHistory()
+    val photo = if (work.sourceMs == 0) PhotoLayer() else null
     try {
         Frames(work.source).use { frames ->
             if (work.sourceMs == 0) {
@@ -193,15 +225,25 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
             snapshotFlow {
                 // The display clock reads prepared images directly. Advancing the
                 // playhead must not keep seeking a long GOP or restarting inference.
-                Request(edit, if (sequence) null else time, mode, predicting, fitting)
+                Request(edit.visual().forSource(work), if (sequence) null else visualTime, mode, predicting, fitting)
             }.conflate().collect { r ->
                 try {
-                    if (playback?.matches(r.edit, r.mode) == false) playback = null
                     val motion = r.edit.motion
-                    val buffer = if (r.ms != null) null else {
-                        playback ?: PreviewBuffer(r.edit, r.mode).also { playback = it }
+                    // Pausing, checking the original or adjusting sound need not discard a loop.
+                    val ready = (playback ?: work.prepared)?.takeIf { it.matches(r.edit, r.mode) }
+                    val buffer = if (r.ms != null) null else ready ?: run {
+                        work.prepared = null
+                        playback = null
+                        PreviewBuffer(r.edit, r.mode, work).also {
+                            playback = it
+                            if (r.mode == PreviewMode.Result) work.prepared = it
+                        }
                     }
+                    if (buffer != null) playback = buffer
                     val count = frameCount(motion)
+                    val reportProgress = buffer != null && work.sourceMs > 0 && r.mode != PreviewMode.Original &&
+                        r.edit.mask.auto && r.edit.mask.perFrame
+                    if (reportProgress) prepareFraction = checkNotNull(buffer).readyCount.toFloat() / count
                     val start = motion.previewIndex(time, count)
                     for (i in 0 until (if (buffer == null) 1 else count)) {
                         currentCoroutineContext().ensureActive()
@@ -211,6 +253,18 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
                             if (buffer[index] != null) continue
                         }
                         val at = r.ms ?: (index * motion.durationMs / count)
+                        if (buffer == null && !r.predict && !r.fit && ready != null) {
+                            val held = ready.fullFrame(at)
+                            if (held != null) {
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (!sequence && mode == r.mode && visualTime == at && ready.matches(edit, mode)) {
+                                        preview = held
+                                        problem = null
+                                    }
+                                }
+                                break
+                            }
+                        }
                         val ms = sourceTime(motion, at, work.sourceMs)
                         val input = if (frameMs == ms && raw != null) checkNotNull(raw) else frames.frame(ms).also {
                             raw?.recycle(); raw = it; frameMs = ms
@@ -238,30 +292,49 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
                             }
                             return@collect
                         }
-                        val dynamic = r.mode != PreviewMode.Original && work.animated && work.sourceMs > 0 && r.edit.mask.auto && r.edit.mask.perFrame
-                        val matte = if (dynamic && alpha != null) FrameMasks.mask(context, work, ms, input, checkNotNull(alpha), r.edit.mask.detailed) else alpha
+                        fun current() = r.mode == mode && r.edit == edit.visual().forSource(work) &&
+                            (if (r.ms == null) sequence else !sequence && r.ms == visualTime) && r.fit == fitting && r.predict == predicting
+                        if (!current()) break
+                        val matte = if (r.mode == PreviewMode.Original && !r.fit) null else
+                            resolveMatte(context, work, frames, r.edit.mask, ms, input, alpha)
                         try {
+                            currentCoroutineContext().ensureActive()
+                            if (!current()) break
                             if (r.fit) {
                                 if (!fitting) return@collect
                                 val cutout = Art.mask(input, r.edit.mask, matte)
                                 val fit = try { Art.fitCutout(cutout) } finally { cutout.recycle() }
                                 withContext(Dispatchers.Main.immediate) {
-                                    fitting = false
-                                    commit(edit.copy(transform = fit.copy(crop = edit.transform.crop)))
+                                    if (current()) {
+                                        fitting = false
+                                        commit(edit.copy(transform = fit.copy(crop = edit.transform.crop)))
+                                    }
                                 }
                                 return@collect
                             }
                             val output = when (r.mode) {
                                 PreviewMode.Original -> checkNotNull(input.copy(Bitmap.Config.ARGB_8888, false))
                                 is PreviewMode.Mask -> Art.mask(input, r.edit.mask, matte, r.mode.removedOpacity)
-                                PreviewMode.Result -> applyFilters(Art.render(input, r.edit, matte, at, frames.outline), r.edit, at) { prior ->
-                                    composite(context, work, frames, r.edit, alpha, prior)
+                                PreviewMode.Result -> {
+                                    val image = photo?.render(frames, r.edit, matte, at, input)
+                                        ?: Art.render(input, r.edit, matte, at, frames.outline)
+                                    applyFilters(image, r.edit, at, count, history) { prior ->
+                                        photo?.render(frames, r.edit, matte, prior, input)
+                                            ?: composite(context, work, frames, r.edit, alpha, prior, reference = true)
+                                    }
                                 }
                             }
                             if (buffer == null) {
-                                val image = output.asImageBitmap()
-                                withContext(Dispatchers.Main.immediate) { preview = image; problem = null }
-                            } else buffer.put(index, output)
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (current()) {
+                                        preview = output.asImageBitmap()
+                                        problem = null
+                                    } else output.recycle()
+                                }
+                            } else {
+                                buffer.put(index, output)
+                                if (reportProgress) prepareFraction = buffer.readyCount.toFloat() / count
+                            }
                         } finally {
                             if (matte !== alpha) matte?.recycle()
                         }
@@ -274,7 +347,7 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
                         fitting = false
                         problem = "Não foi possível gerar a prévia."
                     }
-                }
+                } finally { prepareFraction = null }
             }
         }
     } catch (e: CancellationException) { throw e }
@@ -284,5 +357,5 @@ internal suspend fun EditorSession.renderLoop(context: Context) = withContext(Di
             predicting = false
             problem = "Não foi possível abrir a mídia."
         }
-    } finally { playback = null; raw?.recycle(); alpha?.recycle() }
+    } finally { playback = null; history.close(); photo?.close(); raw?.recycle(); alpha?.recycle() }
 }

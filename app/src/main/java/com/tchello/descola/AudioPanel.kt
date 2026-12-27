@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -177,8 +178,14 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
 
     val ready = window?.takeIf { sound != null && it.contains(sound) }
     val playing = preview
-    LaunchedEffect(playing, ready, sound) {
+    // A save/discard dialog may cover this panel without pausing the Activity.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(playing, ready, sound, focused) {
         if (playing == null || preview !== playing || ready == null || sound == null) return@LaunchedEffect
+        if (!focused || lifecycle.currentState != Lifecycle.State.RESUMED) {
+            stopPreview()
+            return@LaunchedEffect
+        }
         error = null
         playing.job = coroutineContext.job
         try {
@@ -186,7 +193,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (preview === playing) error = "Não foi possível ouvir o trecho. Tente novamente."
+            if (preview === playing) error = (e as? AudioProblem)?.message ?: "Não foi possível ouvir o trecho. Tente novamente."
         } finally {
             if (preview === playing) preview = null
         }
@@ -266,7 +273,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                         }
                     }, modifier = Modifier.size(48.dp), enabled = ready != null && action == null) {
                         if (playing != null) Icon(Icons.Rounded.Stop, "Parar prévia")
-                        else Icon(Icons.Rounded.PlayArrow, "Ouvir trecho")
+                        else Icon(Icons.Rounded.PlayArrow, "Ouvir trecho inteiro")
                     }
                     val name = when {
                         sound.file == "source" -> "Som do vídeo"

@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.channels.Channel
 import java.io.File
 import java.io.IOException
@@ -183,8 +184,10 @@ internal class Studio(private val app: Application) : AndroidViewModel(app) {
         runJob(if (e == null) "Salvando…" else "Preparando figurinha…") {
             val next = when {
                 p != null && e != null -> {
-                    checkpoint(p.work, e)
-                    store.save(p, e, pack) { progress = it.coerceIn(0f, 1f) }
+                    p.work.renderGate.withLock {
+                        checkpoint(p.work, e)
+                        store.save(p, e, pack) { progress = it.coerceIn(0f, 1f) }
+                    }
                 }
                 s != null -> store.update(pack.copy(stickers = pack.stickers + s.copy(id = newId(), favorite = false)))
                 else -> store.update(pack)

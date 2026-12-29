@@ -20,10 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke as Outline
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -33,12 +32,15 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class DockTab(val title: String, val durationMs: Int) {
-    CREATE("Criar", 560), COLLECTION("Pacotes", 590), SETTINGS("Ajustes", 470)
+// Tchello Icons 0.2.2 · common.descola: descola_create, descola_library_books (Dobra), descola_settings.
+internal enum class DockTab(val title: String) {
+    CREATE("Criar"), COLLECTION("Pacotes"), SETTINGS("Ajustes");
+
+    val durationMs get() = FamilyGlyph.durationMs(ordinal)
 }
 
 // A página move o disco. Este relógio pertence só ao desenho do destino.
-private class Arrival(private val scope: CoroutineScope) {
+internal class DockArrival(private val scope: CoroutineScope) {
     private var playing by mutableStateOf<DockTab?>(null)
     private var clock by mutableStateOf(Animatable(0f))
     private var job: Job? = null
@@ -54,17 +56,17 @@ private class Arrival(private val scope: CoroutineScope) {
 
     fun tap(tab: DockTab, navigating: Boolean) {
         explicit = if (navigating) tab else null
-        play(tab, restart = true)
+        play(tab)
     }
 
-    fun settled(tab: DockTab, changed: Boolean) {
-        if (tab != explicit && changed) play(tab)
-        else if (tab != explicit && explicit != null) interrupt()
+    fun settled(tab: DockTab, swipe: Boolean = false) {
+        if (explicit != null && explicit != tab) interrupt()
+        if (swipe) play(tab)
         explicit = null
     }
 
-    private fun play(tab: DockTab, restart: Boolean = false) {
-        if (!restart && playing == tab) return
+    private fun play(tab: DockTab) {
+        if (playing == tab) return
         job?.cancel()
         clock = Animatable(0f)
         playing = tab
@@ -75,28 +77,82 @@ private class Arrival(private val scope: CoroutineScope) {
     }
 }
 
+// A seleção e a visita a Ajustes só mudam depois de confirmar a página.
+internal class DockNavigation(scope: CoroutineScope, initial: DockTab) {
+    val arrival = DockArrival(scope)
+    var confirmed by mutableStateOf(initial)
+        private set
+    var gesture by mutableStateOf<DragInteraction?>(null)
+        private set
+
+    fun programmatic() {
+        gesture = null
+        arrival.interrupt()
+    }
+
+    fun drag(event: DragInteraction) {
+        when (event) {
+            is DragInteraction.Start -> arrival.interrupt()
+            is DragInteraction.Stop -> if (gesture !== event.start) return
+            is DragInteraction.Cancel -> if (gesture !== event.start) return
+            else -> return
+        }
+        gesture = event
+    }
+
+    fun settle(tab: DockTab, reduced: Boolean) {
+        val event = gesture
+        if (event is DragInteraction.Start || (event is DragInteraction.Cancel && tab != confirmed)) return
+        arrival.settled(tab, swipe = !reduced && event is DragInteraction.Stop && tab != confirmed)
+        confirmed = tab
+        gesture = null
+    }
+}
+
 @Composable
-fun Dock(pager: PagerState, modifier: Modifier = Modifier, updateAvailable: Boolean = false) {
+internal fun rememberDockNavigation(pager: PagerState, onSettings: () -> Unit): DockNavigation {
+    val scope = rememberCoroutineScope()
+    val nav = remember(pager) { DockNavigation(scope, DockTab.entries[pager.settledPage]) }
+    val visit by rememberUpdatedState(onSettings)
+    val reduced = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val silent by rememberUpdatedState(reduced)
+    DisposableEffect(nav, reduced) { onDispose { nav.arrival.interrupt() } }
+    LaunchedEffect(pager, nav) {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            pager.interactionSource.interactions.collect { if (it is DragInteraction) nav.drag(it) }
+        }
+        snapshotFlow {
+            val idle = if (pager.isScrollInProgress) null else pager.settledPage to pager.currentPageOffsetFraction
+            nav.gesture to idle
+        }.collect { (event, idle) ->
+            if (idle == null || event is DragInteraction.Start || nav.gesture !== event) return@collect
+            if (event is DragInteraction.Cancel) {
+                // Foundation pode iniciar um snap depois do Cancel. Não disputar com outro gesto.
+                withFrameNanos { }
+                if (nav.gesture !== event || pager.isScrollInProgress) return@collect
+                // Uma nova mutação pode cancelar o scroll, não o observador do pager.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    pager.scrollToPage(nav.confirmed.ordinal)
+                }.join()
+                if (nav.gesture !== event) return@collect
+            }
+            if (pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f) return@collect
+            val previous = nav.confirmed
+            nav.settle(DockTab.entries[pager.settledPage], silent)
+            if (previous != nav.confirmed && nav.confirmed == DockTab.SETTINGS) visit()
+        }
+    }
+    return nav
+}
+
+@Composable
+internal fun Dock(pager: PagerState, nav: DockNavigation, modifier: Modifier = Modifier, updateAvailable: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val reduced = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val arrival = remember(pager) { Arrival(scope) }
-    DisposableEffect(arrival, reduced) { onDispose { arrival.interrupt() } }
-    val dragging = pager.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(pager, reduced) {
-        if (reduced) return@LaunchedEffect
-        var last = pager.settledPage
-        snapshotFlow { dragging.value to pager.settledPage.takeUnless { pager.isScrollInProgress } }
-            .collect { (drag, page) ->
-                if (drag) arrival.interrupt()
-                else if (page != null) {
-                    arrival.settled(DockTab.entries[page], page != last)
-                    last = page
-                }
-            }
-    }
+    val arrival = nav.arrival
     var requested by remember(pager) { mutableStateOf<Int?>(null) }
     val disc = if (dark) colors.primary.copy(alpha = .28f).compositeOver(colors.surface) else colors.surfaceContainerLowest
     fun position() = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 2f)
@@ -111,7 +167,7 @@ fun Dock(pager: PagerState, modifier: Modifier = Modifier, updateAvailable: Bool
                 collectionInfo = CollectionInfo(1, DockTab.entries.size)
             }) {
                 DockTab.entries.forEachIndexed { index, tab ->
-                    val glyph = remember(tab) { DockGlyph(tab) }
+                    val glyph = remember(tab) { FamilyGlyph(tab.ordinal) }
                     val showDot = updateAvailable && tab == DockTab.SETTINGS
                     val interactions = remember { MutableInteractionSource() }
                     val pressed by interactions.collectIsPressedAsState()
@@ -125,9 +181,10 @@ fun Dock(pager: PagerState, modifier: Modifier = Modifier, updateAvailable: Bool
                             contentDescription = if (showDot) "Ajustes, atualização disponível" else tab.title
                             collectionItemInfo = CollectionItemInfo(0, 1, index, 1)
                         }
-                        .selectable(pager.settledPage == index, interactionSource = interactions, indication = null, role = Role.Tab) {
+                        .selectable(nav.confirmed == tab, interactionSource = interactions, indication = null, role = Role.Tab) {
                             if (!focused) focus.clearFocus()
-                            val navigate = pager.isScrollInProgress || pager.settledPage != index
+                            val navigate = pager.isScrollInProgress || pager.settledPage != index || pager.currentPageOffsetFraction != 0f
+                            if (nav.gesture != null) nav.programmatic()
                             if (!reduced) arrival.tap(tab, navigate)
                             if (navigate && requested != index) {
                                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -147,8 +204,9 @@ fun Dock(pager: PagerState, modifier: Modifier = Modifier, updateAvailable: Bool
                         }) {
                             val ink = lerp(colors.primary, colors.onSurface, weight())
                             val phase = if (reduced) 0f else arrival.phase(tab)
-                            scale(this.size.minDimension / 24f, pivot = Offset.Zero) {
-                                glyph.draw(this, ink, phase)
+                            drawIntoCanvas { canvas ->
+                                glyph.draw(canvas.nativeCanvas, this.size.minDimension, ink.toArgb(), phase,
+                                    rtl = layoutDirection == LayoutDirection.Rtl)
                             }
                         }
                         if (showDot) {

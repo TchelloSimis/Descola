@@ -5,9 +5,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -164,7 +161,7 @@ internal fun Palette(label: String, color: Int, clear: Boolean = false, apply: (
 private fun ColorStrip(label: String, color: Int, clear: Boolean, customize: () -> Unit, apply: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(onClick = customize) { Icon(Icons.Rounded.Colorize, "Personalizar: $label") }
+        FilledTonalIconButton(onClick = customize) { Icon(AppGlyphs.Colorize, "Personalizar: $label") }
         val choices = if (clear) listOf(0) + swatches.keys else swatches.keys.toList()
         for (argb in if (color in choices) choices else listOf(color) + choices) {
             val chosen = color == argb
@@ -175,8 +172,8 @@ private fun ColorStrip(label: String, color: Int, clear: Boolean, customize: () 
                 if (chosen) Box(Modifier.size(42.dp).border(2.dp, scheme.primary, CircleShape))
                 Box(Modifier.size(32.dp).background(ink, CircleShape).border(1.dp, scheme.outline.copy(.4f), CircleShape),
                     contentAlignment = Alignment.Center) {
-                    if (argb == 0) Icon(Icons.Rounded.Block, null, Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
-                    else if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = ink.contrastingInk())
+                    if (argb == 0) Icon(AppGlyphs.Block, null, Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
+                    else if (chosen) Icon(AppGlyphs.Check, null, Modifier.size(20.dp), tint = ink.contrastingInk())
                 }
             }
         }
@@ -194,7 +191,7 @@ internal fun BorderPanel(s: EditorSession, panel: EditorPanel) {
     }
     s.Adjust("Espessura", l.outline, 0f..32f) { e.copy(look = l.copy(outline = it.roundToInt().toFloat())) }
     Palette("Cor", l.outlineColor) { s.commit(e.copy(look = l.copy(outlineColor = it))) }
-    PageButton(panel, EditorPage.Backdrop, "Sombra e fundo", Icons.Rounded.Layers)
+    PageButton(panel, EditorPage.Backdrop, "Sombra e fundo", AppGlyphs.Layers)
 }
 
 @Composable
@@ -210,7 +207,7 @@ internal fun InkPanel(s: EditorSession, panel: EditorPanel) {
     ToolChoices {
         Option("Pincel", !brush.erase) { s.pen = brush.copy(erase = false) }
         Option("Borracha", brush.erase) { s.pen = brush.copy(erase = true) }
-        PageButton(panel, EditorPage.Pen, "Ajustes", Icons.Rounded.Tune)
+        PageButton(panel, EditorPage.Pen, "Ajustes", AppGlyphs.Tune)
     }
     Palette("Cor", brush.color) { s.pen = brush.copy(color = it, erase = false) }
     Gauge("Tamanho", brush.size, 1f..120f) { s.pen = brush.copy(size = it) }
@@ -224,10 +221,10 @@ internal fun ImagePanel(s: EditorSession, panel: EditorPanel) {
     if (panel.page != EditorPage.Position) {
         ToolChoices {
             TextButton(onClick = { s.playing = false; s.original = false; s.fitting = true }) { Text("Enquadrar") }
-            FilledIconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na horizontal") }
-            FilledIconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(Icons.Rounded.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
+            FilledIconToggleButton(t.flipX, { s.commit(e.copy(transform = t.copy(flipX = it))) }) { Icon(AppGlyphs.Flip, "Espelhar na horizontal") }
+            FilledIconToggleButton(t.flipY, { s.commit(e.copy(transform = t.copy(flipY = it))) }) { Icon(AppGlyphs.Flip, "Espelhar na vertical", Modifier.rotate(90f)) }
             IconButton(onClick = { s.commit(e.copy(transform = t.copy(rotation = (t.rotation + 630f) % 360f - 180f))) }) {
-                Icon(Icons.AutoMirrored.Rounded.RotateRight, "Girar 90 graus")
+                Icon(AppGlyphs.RotateRight, "Girar 90 graus")
             }
         }
         Strip {
@@ -235,7 +232,7 @@ internal fun ImagePanel(s: EditorSession, panel: EditorPanel) {
                 Option(label, t.crop == key) { s.commit(e.copy(transform = t.copy(crop = key))) }
             }
         }
-        PageButton(panel, EditorPage.Position, "Posição e escala", Icons.Rounded.OpenWith)
+        PageButton(panel, EditorPage.Position, "Posição e escala", AppGlyphs.OpenWith)
         return
     }
     s.Adjust("Escala", t.scale, .1f..6f, percent(t.scale)) { e.copy(transform = t.copy(scale = it)) }
@@ -259,7 +256,7 @@ internal fun ColorPanel(s: EditorSession, panel: EditorPanel) {
                 Option(title, look == l) { s.commit(e.copy(look = look)) }
             }
         }
-        PageButton(panel, EditorPage.Tones, "Ajustar cores", Icons.Rounded.Tune)
+        PageButton(panel, EditorPage.Tones, "Ajustar cores", AppGlyphs.Tune)
         return
     }
     s.Adjust("Brilho", l.brightness, -1f..1f, percent(l.brightness)) { e.copy(look = l.copy(brightness = it)) }
@@ -318,5 +315,5 @@ internal fun MotionPanel(s: EditorSession, panel: EditorPanel) {
     }
     if (m.effect != "none") s.Adjust("Intensidade", m.intensity, .1f..2f, percent(m.intensity)) { e.copy(motion = m.copy(intensity = it)) }
     s.Adjust("Quadros/s", m.fps.toFloat(), 3f..30f) { e.copy(motion = m.copy(fps = it.roundToInt())) }
-    if (source > 0) PageButton(panel, EditorPage.Playback, "Reprodução do vídeo", Icons.Rounded.Speed)
+    if (source > 0) PageButton(panel, EditorPage.Playback, "Reprodução do vídeo", AppGlyphs.Speed)
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
@@ -27,6 +28,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke as Line
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -318,14 +322,14 @@ private fun DrawScope.loupe(image: ImageBitmap, stroke: Stroke, pose: Art.Pose, 
     drawCircle(Color.White, radius, center, style = Line(2.dp.toPx()))
 }
 
-private fun DrawScope.hint(at: Offset, keep: Boolean, fill: Color, ink: Color, cursor: Boolean = false) {
+private fun DrawScope.hint(at: Offset, sign: Painter, fill: Color, ink: Color, cursor: Boolean = false) {
     val radius = (if (cursor) 12.dp else 8.dp).toPx()
     drawCircle(Color.Black, radius + 2.dp.toPx(), at)
     drawCircle(Color.White, radius + 1.dp.toPx(), at)
     drawCircle(fill, radius, at)
-    val arm = radius * .55f
-    drawLine(ink, at - Offset(arm, 0f), at + Offset(arm, 0f), 2.dp.toPx())
-    if (keep) drawLine(ink, at - Offset(0f, arm), at + Offset(0f, arm), 2.dp.toPx())
+    translate(at.x - radius, at.y - radius) {
+        with(sign) { draw(Size(radius * 2, radius * 2), colorFilter = ColorFilter.tint(ink)) }
+    }
 }
 
 @Composable
@@ -333,6 +337,8 @@ internal fun Artwork(s: EditorSession, panel: EditorPanel, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     var trace by remember { mutableStateOf<Stroke?>(null) }
     val action = s.action(panel)
+    val add = rememberVectorPainter(AppGlyphs.Add)
+    val remove = rememberVectorPainter(AppGlyphs.Remove)
     val background = when (if (s.tool == Tool.Cut) s.cutPreview.paper else CutPaper.Checks) {
         CutPaper.White -> Color.White
         CutPaper.Black -> Color.Black
@@ -392,10 +398,11 @@ internal fun Artwork(s: EditorSession, panel: EditorPanel, modifier: Modifier) {
                     val mask = s.edit.mask
                     for (point in mask.hints) {
                         val keep = point.keep xor mask.inverted
-                        hint(origin + Offset(point.x, point.y) * scale, keep,
+                        hint(origin + Offset(point.x, point.y) * scale, if (keep) add else remove,
                             if (keep) colors.primary else colors.tertiary, if (keep) colors.onPrimary else colors.onTertiary)
                     }
-                    panel.cursor?.let { hint(origin + it * scale, panel.keep, colors.inverseSurface, colors.inverseOnSurface, true) }
+                    panel.cursor?.let { hint(origin + it * scale, if (panel.keep) add else remove,
+                        colors.inverseSurface, colors.inverseOnSurface, true) }
                 }
                 if (action == CanvasAction.Paint) trace?.let { stroke ->
                     if (stroke.lasso) {

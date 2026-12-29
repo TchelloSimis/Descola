@@ -16,11 +16,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,32 +74,32 @@ internal fun StickerPreview(
             IconToggleButton(checked = sticker.favorite, enabled = settled, onCheckedChange = { favorite ->
                 onUpdate(pack.copy(stickers = items.map { if (it.id == sticker.id) it.copy(favorite = favorite) else it }))
             }) {
-                Icon(if (sticker.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                Icon(if (sticker.favorite) AppGlyphs.Star else AppGlyphs.StarBorder,
                     if (sticker.favorite) "Remover dos favoritos" else "Favoritar", Modifier.scale(scale))
             }
             IconButton({ dismiss(); onShare(sticker) }, enabled = settled) {
-                Icon(Icons.Rounded.Share, if (hasSound) "Compartilhar WebP sem som" else "Compartilhar WebP")
+                Icon(AppGlyphs.Share, if (hasSound) "Compartilhar WebP sem som" else "Compartilhar WebP")
             }
             Box {
-                IconButton({ menu = true }, enabled = settled) { Icon(Icons.Rounded.MoreVert, "Opções da figurinha") }
+                IconButton({ menu = true }, enabled = settled) { Icon(AppGlyphs.MoreVert, "Opções da figurinha") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (many) {
                         DropdownMenuItem(text = { Text(if (cover) "Capa atual" else "Usar como capa") },
-                            enabled = !cover, leadingIcon = { Icon(Icons.Rounded.Image, null) },
+                            enabled = !cover, leadingIcon = { Icon(AppGlyphs.Image, null) },
                             onClick = { menu = false; dismiss(); onUpdate(pack.copy(coverId = sticker.id)) })
-                        DropdownMenuItem(text = { Text("Mover figurinha") }, leadingIcon = { Icon(Icons.Rounded.SwapVert, null) },
+                        DropdownMenuItem(text = { Text("Mover figurinha") }, leadingIcon = { Icon(AppGlyphs.SwapVert, null) },
                             onClick = { menu = false; dismiss(); onMove(sticker) })
                     }
                     DropdownMenuItem(text = { Text("Duplicar") }, enabled = items.size < 30,
-                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                        leadingIcon = { Icon(AppGlyphs.ContentCopy, null) },
                         onClick = { menu = false; dismiss(); onDuplicate(sticker) })
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Excluir figurinha", color = colors.error) },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = colors.error) },
+                        leadingIcon = { Icon(AppGlyphs.Delete, null, tint = colors.error) },
                         onClick = { menu = false; deleting = true })
                 }
             }
-            IconButton(dismiss) { Icon(Icons.Rounded.Close, "Fechar prévia") }
+            IconButton(dismiss) { Icon(AppGlyphs.Close, "Fechar prévia") }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -123,11 +118,11 @@ internal fun StickerPreview(
                 if (many) {
                     IconButton({ scope.launch { pager.animateScrollToPage(page - 1) } },
                         Modifier.align(Alignment.CenterStart), enabled = settled && page > 0) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Figurinha anterior")
+                        Icon(AppGlyphs.KeyboardArrowLeft, "Figurinha anterior")
                     }
                     IconButton({ scope.launch { pager.animateScrollToPage(page + 1) } },
                         Modifier.align(Alignment.CenterEnd), enabled = settled && page < items.lastIndex) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Próxima figurinha")
+                        Icon(AppGlyphs.KeyboardArrowRight, "Próxima figurinha")
                     }
                 }
             }
@@ -144,7 +139,7 @@ internal fun StickerPreview(
                     PreviewActions(stacked) { button ->
                         Button({ dismiss(); onEdit(sticker) }, button.heightIn(min = 52.dp), enabled = settled,
                             contentPadding = PaddingValues(8.dp)) {
-                            Icon(Icons.Rounded.Edit, null)
+                            Icon(AppGlyphs.Edit, null)
                             Spacer(Modifier.width(8.dp))
                             Text("Editar")
                         }
@@ -232,7 +227,7 @@ internal fun StickerPicture(sticker: Sticker, modifier: Modifier, full: Boolean 
         Box(modifier, contentAlignment = Alignment.Center) {
             val image = picture?.getOrNull()
             if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize())
-            else if (picture != null) Icon(Icons.Rounded.BrokenImage, "Prévia indisponível",
+            else if (picture != null) Icon(AppGlyphs.BrokenImage, "Prévia indisponível",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -260,7 +255,7 @@ private fun PreviewControls(playback: StickerPlayback, animated: Boolean, sound:
     if (animated) PreviewActions(stacked) { button ->
         TextButton(playback::togglePlay, button.heightIn(min = 48.dp), enabled = enabled,
             contentPadding = PaddingValues(8.dp)) {
-            Icon(if (playback.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+            Icon(if (playback.playing) AppGlyphs.Pause else AppGlyphs.PlayArrow, null)
             Spacer(Modifier.width(6.dp))
             Text(if (playback.playing) "Pausar" else "Reproduzir", textAlign = TextAlign.Center)
         }
@@ -271,7 +266,7 @@ private fun PreviewControls(playback: StickerPlayback, animated: Boolean, sound:
             }, enabled = enabled, contentPadding = PaddingValues(8.dp),
                 colors = if (audible) ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer) else ButtonDefaults.filledTonalButtonColors()) {
-                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null)
+                Icon(AppGlyphs.VolumeUpRtl, null)
                 Spacer(Modifier.width(6.dp))
                 Text(if (audible) "Silenciar" else "Ativar som", textAlign = TextAlign.Center)
             }
@@ -281,7 +276,7 @@ private fun PreviewControls(playback: StickerPlayback, animated: Boolean, sound:
     if (sound != null && (!animated || sound.durationMs > playback.duration)) {
         TextButton(playback::toggleListen, Modifier.fillMaxWidth().heightIn(min = 48.dp),
             enabled = enabled, contentPadding = PaddingValues(8.dp)) {
-            Icon(if (playback.listening) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null)
+            Icon(if (playback.listening) AppGlyphs.Stop else AppGlyphs.VolumeUpRtl, null)
             Spacer(Modifier.width(6.dp))
             Text(when {
                 playback.listening -> "Parar som"

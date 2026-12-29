@@ -17,6 +17,8 @@ As miniaturas usam um quadro de referência. A prévia maior acompanha as altera
 
 ## Primeira figurinha
 
+Na barra inferior, o lápis abre **Criar**. Na versão 1.4.1, uma figurinha com a ponta dobrada identifica **Pacotes**. Toque nela para rever suas figurinhas.
+
 1. Escolha **Fixa** ou **Animada**. Em **Foto ou vídeo**, abra uma foto, GIF, WebP ou vídeo. Também dá para usar a câmera ou começar com a tela em branco. Você pode compartilhar uma imagem ou vídeo de outro app para o Descola.
 2. Abra **Recorte** para separar o objeto do fundo. Com dois dedos, aproxime ou mova a imagem. Em **Prévia**, escolha xadrez, branco ou preto e ajuste quanto da área removida quer ver. Essas opções não alteram a figurinha salva.
 3. Adicione textos e filtros ou abra **Mais** para ajustar a imagem, as cores, a borda e o fundo, desenhar e editar os emojis e a descrição. Em **Animar**, mude o movimento, a duração e a cadência. Num vídeo, também dá para escolher o início, mudar a velocidade, inverter ou fazer ida e volta. Para uma figurinha fixa, use a barra para escolher um quadro.
@@ -56,7 +58,7 @@ A consulta é pública, sem conta nem chave de acesso. O aplicativo usa a permis
 
 WebP 512 × 512 com margem transparente, até 100.000 bytes fixo ou 500.000 animado; capa PNG 96 × 96. Vídeos novos usam a cadência da fonte até 30 quadros/s. Ajuste em **Animar → Quadros/s**. O codificador adapta a compressão à cena, junta quadros idênticos e só então, se necessário, reduz a cadência. Um trecho menor deixa mais espaço para detalhes. Animações e sons têm até 10 s. O áudio é Ogg Opus mono a 48 kHz, servido separadamente. [Contrato oficial de figurinhas Android](https://github.com/WhatsApp/stickers/blob/main/Android/README.md).
 
-`app/src/main/java/com/tchello/descola` contém o editor Compose, a biblioteca, a persistência, os codecs e a integração. Interface em Material 3 Expressive com ícones de navegação desenhados em Compose, sem bibliotecas locais. A codificação animada usa libwebp 1.6.0 via JNI. Origem e licenças de U²-Net, U²-NetP e ONNX Runtime em `app/src/main/assets/models/`; avisos de libwebp em `app/src/main/assets/notices.txt`. A fotografia de café usada nos testes e na panorâmica de teste é de Rachel Michetti, CC0, distribuída pelo scikit-image.
+`app/src/main/java/com/tchello/descola` contém o editor Compose, a biblioteca, a persistência, os codecs e a integração. A interface usa Material 3 Expressive. `AppGlyphs.kt` reúne os vetores dos controles e `FamilyGlyph.kt` desenha os ícones animados da barra inferior. A codificação animada usa libwebp 1.6.0 via JNI. Origem e licenças de U²-Net, U²-NetP e ONNX Runtime em `app/src/main/assets/models/`; avisos de libwebp em `app/src/main/assets/notices.txt`. A fotografia de café usada nos testes e na panorâmica de teste é de Rachel Michetti, CC0, distribuída pelo scikit-image.
 
 ## Compilar
 

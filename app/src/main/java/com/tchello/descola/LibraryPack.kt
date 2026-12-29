@@ -8,10 +8,6 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,29 +83,29 @@ fun PackPage(
         Column(Modifier.widthIn(max = 506.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = gutter - 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (browsing) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
-                else IconButton({ cancelTask() }) { Icon(Icons.Rounded.Close, "Cancelar") }
+                if (browsing) IconButton(onBack) { Icon(AppGlyphs.ArrowBack, "Voltar") }
+                else IconButton({ cancelTask() }) { Icon(AppGlyphs.Close, "Cancelar") }
                 Text(title, Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (browsing) {
-                    if (list.size in 3..29) FilledTonalIconButton(onAdd) { Icon(Icons.Rounded.Add, "Adicionar figurinha") }
+                    if (list.size in 3..29) FilledTonalIconButton(onAdd) { Icon(AppGlyphs.Add, "Adicionar figurinha") }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Opções do pacote") }
+                        IconButton({ menu = true }) { Icon(AppGlyphs.MoreVert, "Opções do pacote") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Editar pacote") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                            DropdownMenuItem(text = { Text("Editar pacote") }, leadingIcon = { Icon(AppGlyphs.Edit, null) },
                                 onClick = { menu = false; rename = true })
                             if (list.size > 1) {
-                                DropdownMenuItem(text = { Text("Escolher capa") }, leadingIcon = { Icon(Icons.Rounded.Image, null) },
+                                DropdownMenuItem(text = { Text("Escolher capa") }, leadingIcon = { Icon(AppGlyphs.Image, null) },
                                     onClick = { menu = false; task = GridTask.Cover })
-                                DropdownMenuItem(text = { Text("Reordenar") }, leadingIcon = { Icon(Icons.Rounded.SwapVert, null) },
+                                DropdownMenuItem(text = { Text("Reordenar") }, leadingIcon = { Icon(AppGlyphs.SwapVert, null) },
                                     onClick = { menu = false; task = GridTask.Reorder })
                             }
                             DropdownMenuItem(text = { Text("Salvar cópia editável") },
-                                leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; onArchive() })
+                                leadingIcon = { Icon(AppGlyphs.SaveAlt, null) }, onClick = { menu = false; onArchive() })
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Excluir pacote", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(AppGlyphs.Delete, null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; delete = true })
                         }
                     }
@@ -173,7 +169,7 @@ private fun PackSummary(pack: Pack, add: () -> Unit, whatsapp: (Boolean) -> Unit
         }
         if (count < 3) {
             Button(add, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Icon(Icons.Rounded.Add, null)
+                Icon(AppGlyphs.Add, null)
                 Spacer(Modifier.width(8.dp))
                 Text("Adicionar figurinha", textAlign = TextAlign.Center)
             }
@@ -202,7 +198,7 @@ private fun WhatsappButton(send: (Boolean) -> Unit) {
         }
     }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !checking) {
         if (checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        else Icon(Icons.Rounded.Add, null)
+        else Icon(AppGlyphs.Add, null)
         Spacer(Modifier.width(8.dp))
         Text("Adicionar ao WhatsApp", textAlign = TextAlign.Center)
     }
@@ -256,12 +252,12 @@ private fun StickerCell(sticker: Sticker, index: Int, task: GridTask, moving: In
                 .padding(horizontal = 7.dp, vertical = 2.dp).clearAndSetSemantics {},
                 style = MaterialTheme.typography.labelMedium, color = if (marked) colors.onPrimary else colors.onSurface)
         } else if (marked) {
-            Icon(Icons.Rounded.Check, null, Modifier.align(Alignment.TopEnd).padding(4.dp)
+            Icon(AppGlyphs.Check, null, Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(colors.primary, CircleShape).padding(3.dp).size(16.dp), tint = colors.onPrimary)
         } else if (task == GridTask.Browse) {
-            if (sticker.favorite) Icon(Icons.Rounded.Star, null, Modifier.align(Alignment.TopEnd).padding(5.dp)
+            if (sticker.favorite) Icon(AppGlyphs.Star, null, Modifier.align(Alignment.TopEnd).padding(5.dp)
                 .background(colors.tertiaryContainer, CircleShape).padding(4.dp).size(16.dp), tint = colors.onTertiaryContainer)
-            if (sticker.edit.sound != null) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.align(Alignment.BottomStart).padding(5.dp)
+            if (sticker.edit.sound != null) Icon(AppGlyphs.VolumeUpRtl, null, Modifier.align(Alignment.BottomStart).padding(5.dp)
                 .background(colors.secondaryContainer, CircleShape).padding(4.dp).size(16.dp), tint = colors.onSecondaryContainer)
         }
     }
@@ -277,7 +273,7 @@ private fun EditPackDetails(pack: Pack, dismiss: () -> Unit, save: (String, Stri
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Editar pacote", Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(dismiss) { Icon(Icons.Rounded.Close, "Cancelar") }
+            IconButton(dismiss) { Icon(AppGlyphs.Close, "Cancelar") }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
             .padding(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -12,8 +12,8 @@ android {
         applicationId = "com.tchello.descola"
         minSdk = 31
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.4.1"
         externalNativeBuild { cmake {
             arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
             targets += "sticker"

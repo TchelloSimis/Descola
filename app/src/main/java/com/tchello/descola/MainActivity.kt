@@ -22,7 +22,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -63,12 +62,7 @@ class MainActivity : ComponentActivity() {
     val context = LocalContext.current
     val pager = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
-    // A restored tab or a partially visible neighbour isn't a new visit.
-    LaunchedEffect(pager, vm) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            if (page == 2) vm.updates.check()
-        }
-    }
+    val nav = rememberDockNavigation(pager) { vm.updates.check() }
     val snack = remember { SnackbarHostState() }
     val stateHolder = rememberSaveableStateHolder()
     val project = vm.project
@@ -118,8 +112,11 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) { vm.notice = if (entry == Entry.CAMERA) "Câmera indisponível. Escolha uma foto." else "Não foi possível abrir o seletor." }
     }
-    BackHandler(enabled = project == null && (pack != null || pager.currentPage != 0)) {
-        if (pack != null) vm.opened = null else scope.launch { pager.animateScrollToPage(0) }
+    BackHandler(enabled = project == null && (pack != null || nav.confirmed != DockTab.CREATE)) {
+        if (pack != null) vm.opened = null else {
+            nav.programmatic()
+            scope.launch { pager.animateScrollToPage(0) }
+        }
     }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         when {
@@ -139,7 +136,7 @@ class MainActivity : ComponentActivity() {
                         2 -> Preferences(vm.options, dark, vm.shelf.sent, vm::preferences, vm::withdraw, vm.updates)
                     }
                 }
-                Dock(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                Dock(pager, nav, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                     updateAvailable = vm.updates.state.available != null)
             }
         }

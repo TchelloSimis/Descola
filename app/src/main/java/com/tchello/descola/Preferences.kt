@@ -13,10 +13,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -200,7 +196,7 @@ private enum class Detail(val title: String) {
         }
         LabelValue(detail.title, value, Modifier.weight(1f), small = update)
         Spacer(Modifier.width(6.dp))
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+        Icon(AppGlyphs.KeyboardArrowRight, null,
             Modifier.size(if (update) 22.dp else 21.dp), tint = c.primary)
     }
     if (!last) Spacer(Modifier.height(3.dp))
@@ -300,7 +296,7 @@ private enum class Detail(val title: String) {
             Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 21.sp,
                 lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = close, modifier = Modifier.size(48.dp).focusRequester(focus)) {
-                Icon(Icons.Rounded.Close, "Fechar", tint = c.primary)
+                Icon(AppGlyphs.Close, "Fechar", tint = c.primary)
             }
         }
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
@@ -397,7 +393,7 @@ private enum class Detail(val title: String) {
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Ver no GitHub", textAlign = TextAlign.Center)
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp))
+                Icon(AppGlyphs.OpenInNew, null, Modifier.size(18.dp))
             }
         }
         if (failed) Text("Não foi possível abrir o GitHub. Verifique o navegador e tente de novo.",

@@ -6,10 +6,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -121,31 +117,31 @@ private fun EditorBar(s: EditorSession, panel: EditorPanel, close: () -> Unit, s
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .padding(start = if (compact) 4.dp else 8.dp, end = if (compact) 12.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = !s.audioPending && !panel.touching && !s.seeking, onClick = close) { Icon(Icons.Rounded.Close, "Fechar editor") }
+            IconButton(enabled = !s.audioPending && !panel.touching && !s.seeking, onClick = close) { Icon(AppGlyphs.Close, "Fechar editor") }
             Spacer(Modifier.weight(1f))
             Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(28.dp))) {
                 IconButton(onClick = { history(false) }, enabled = s.canUndo && !s.busy && !panel.touching && !s.seeking) {
-                    Icon(Icons.AutoMirrored.Rounded.Undo, "Desfazer")
+                    Icon(AppGlyphs.Undo, "Desfazer")
                 }
                 IconButton(onClick = { history(true) }, enabled = s.canRedo && !s.busy && !panel.touching && !s.seeking) {
-                    Icon(Icons.AutoMirrored.Rounded.Redo, "Refazer")
+                    Icon(AppGlyphs.Redo, "Refazer")
                 }
             }
             if (!s.blank) IconToggleButton(checked = s.original, onCheckedChange = { s.original = it; s.playing = false },
                 enabled = ready || (s.original && !s.busy && !s.seeking), colors = IconButtonDefaults.iconToggleButtonColors(
                     checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
-                Icon(Icons.Rounded.Compare, "Ver original")
+                Icon(AppGlyphs.Compare, "Ver original")
             }
             Spacer(Modifier.weight(1f))
             if (iconOnly) {
                 FilledIconButton(enabled = ready && !s.original, onClick = save) {
-                    Icon(Icons.Rounded.Save, "Salvar")
+                    Icon(AppGlyphs.Save, "Salvar")
                 }
             } else Button(enabled = ready && !s.original, onClick = save,
                 contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp, vertical = 8.dp)) {
                 if (withIcon) {
-                    Icon(Icons.Rounded.Save, null, Modifier.size(18.dp))
+                    Icon(AppGlyphs.Save, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text("Salvar", fontWeight = FontWeight.SemiBold)
@@ -226,7 +222,7 @@ private fun Transport(s: EditorSession, panel: EditorPanel) {
                         if (!s.playing && withSound && !s.original && !mutedByUser) s.previewMuted = false
                         s.playing = !s.playing
                     }) {
-                        if (s.playing) Icon(Icons.Rounded.Pause, "Pausar") else Icon(Icons.Rounded.PlayArrow, "Reproduzir")
+                        if (s.playing) Icon(AppGlyphs.Pause, "Pausar") else Icon(AppGlyphs.PlayArrow, "Reproduzir")
                     }
                 } else Text("Quadro", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
                 if (stacked) Spacer(Modifier.weight(1f)) else Seek(Modifier.weight(1f))
@@ -236,18 +232,18 @@ private fun Transport(s: EditorSession, panel: EditorPanel) {
                     mutedByUser = !audible
                     s.previewMuted = !audible
                 }) {
-                    if (s.previewMuted) Icon(Icons.Rounded.VolumeOff, "Ativar som da prévia")
-                    else Icon(Icons.Rounded.VolumeUp, "Silenciar prévia")
+                    if (s.previewMuted) Icon(AppGlyphs.VolumeOff, "Ativar som da prévia")
+                    else Icon(AppGlyphs.VolumeUp, "Silenciar prévia")
                 }
                 if (animated) {
                     val open = { panel.open(if (s.tool == Tool.Motion) null else Tool.Motion) }
                     val onMotion = s.tool == Tool.Motion
                     if (compact || (stacked && scale > 1.3f)) {
                         IconToggleButton(checked = onMotion, onCheckedChange = { open() }, enabled = canPlay) {
-                            Icon(Icons.Rounded.Animation, "Animar")
+                            Icon(AppGlyphs.Animation, "Animar")
                         }
                     } else TextButton(enabled = canPlay, onClick = open, modifier = Modifier.semantics { selected = onMotion }) {
-                        Icon(Icons.Rounded.Animation, null, Modifier.size(20.dp))
+                        Icon(AppGlyphs.Animation, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Animar", maxLines = 1, fontWeight = if (onMotion) FontWeight.Bold else FontWeight.Medium)
                     }

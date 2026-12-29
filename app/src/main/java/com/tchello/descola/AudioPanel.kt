@@ -9,8 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -222,7 +220,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                     colors = if (recording != null) ButtonDefaults.buttonColors(containerColor = colors.tertiary,
                         contentColor = colors.onTertiary) else if (sound != null) ButtonDefaults.filledTonalButtonColors()
                         else ButtonDefaults.buttonColors()) {
-                    Icon(if (recording != null) Icons.Rounded.Stop else Icons.Rounded.Mic, null, Modifier.size(20.dp))
+                    Icon(if (recording != null) AppGlyphs.Stop else AppGlyphs.Mic, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (recording != null) "Parar" else "Gravar")
                 }
@@ -235,7 +233,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                             }
                         }
                     }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
-                        Icon(Icons.Rounded.FolderOpen, "Escolher áudio ou vídeo", Modifier.size(20.dp))
+                        Icon(AppGlyphs.FolderOpen, "Escolher áudio ou vídeo", Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Arquivo")
                     }
@@ -259,7 +257,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
         } else {
             if (hasVideoSound && sound?.file != "source") {
                 TextButton(modifier = Modifier.align(Alignment.CenterHorizontally), enabled = action == null, onClick = { begin(AudioRequest.Video()) }) {
-                    Icon(Icons.Rounded.VideoFile, null)
+                    Icon(AppGlyphs.VideoFile, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Usar som do vídeo")
                 }
@@ -272,8 +270,8 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                             if (preview != null) stopPreview() else preview = Playback()
                         }
                     }, modifier = Modifier.size(48.dp), enabled = ready != null && action == null) {
-                        if (playing != null) Icon(Icons.Rounded.Stop, "Parar prévia")
-                        else Icon(Icons.Rounded.PlayArrow, "Ouvir trecho inteiro")
+                        if (playing != null) Icon(AppGlyphs.Stop, "Parar prévia")
+                        else Icon(AppGlyphs.PlayArrow, "Ouvir trecho inteiro")
                     }
                     val name = when {
                         sound.file == "source" -> "Som do vídeo"
@@ -290,7 +288,7 @@ fun AudioPanel(work: Work, sound: Sound?, onPending: (Boolean) -> Unit, update: 
                     IconButton(enabled = action == null, onClick = {
                         if (request == null) { stopPreview(); publish(null) }
                     }) {
-                        Icon(Icons.Rounded.DeleteOutline, "Remover som")
+                        Icon(AppGlyphs.DeleteOutline, "Remover som")
                     }
                 }
                 if (ready != null) key(ready, sound, generation) {

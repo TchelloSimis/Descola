@@ -10,8 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,8 +70,8 @@ internal fun CaptionPanel(s: EditorSession, panel: EditorPanel) {
     val c = e.texts.getOrNull(i)
     if (c != null && panel.page == EditorPage.Format) {
         ToolChoices {
-            FilledIconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(Icons.Rounded.FormatBold, "Negrito") }
-            FilledIconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(Icons.Rounded.FormatItalic, "Itálico") }
+            FilledIconToggleButton(c.bold, { s.commit(s.caption(c.copy(bold = it))) }) { Icon(AppGlyphs.FormatBold, "Negrito") }
+            FilledIconToggleButton(c.italic, { s.commit(s.caption(c.copy(italic = it))) }) { Icon(AppGlyphs.FormatItalic, "Itálico") }
         }
         Strip {
             for ((font, label) in listOf("sans-serif" to "Padrão", "sans-serif-black" to "Pesada", "serif" to "Serifa",
@@ -103,14 +101,14 @@ internal fun CaptionPanel(s: EditorSession, panel: EditorPanel) {
             IconButton(onClick = {
                 s.commit(e.copy(texts = e.texts.filterIndexed { j, _ -> i != j }))
                 panel.show(null)
-            }) { Icon(Icons.Rounded.DeleteOutline, "Excluir texto") }
+            }) { Icon(AppGlyphs.DeleteOutline, "Excluir texto") }
         }
         return
     }
     ToolChoices {
         FilledTonalButton(enabled = e.texts.size < 100, onClick = { s.original = false; s.writing = -1 },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+            Icon(AppGlyphs.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Nova camada")
         }
@@ -133,8 +131,8 @@ internal fun CaptionPanel(s: EditorSession, panel: EditorPanel) {
     Palette("Cor", c.color) { s.commit(s.caption(c.copy(color = it))) }
     s.Adjust("Tamanho", c.size, 10f..196f) { s.caption(c.copy(size = it)) }
     ToolChoices {
-        PageButton(panel, EditorPage.Format, "Estilo", Icons.Rounded.FormatColorText)
-        PageButton(panel, EditorPage.Layer, "Posição e camada", Icons.Rounded.Layers)
+        PageButton(panel, EditorPage.Format, "Estilo", AppGlyphs.FormatColorText)
+        PageButton(panel, EditorPage.Layer, "Posição e camada", AppGlyphs.Layers)
     }
 }
 

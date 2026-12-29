@@ -6,8 +6,6 @@ import android.content.Context
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -120,7 +118,7 @@ internal fun FilterPanel(s: EditorSession) {
                         .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
                         if (steps[at].enabled) Text("${at + 1}", style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
-                        else Icon(Icons.Rounded.VisibilityOff, null, Modifier.size(16.dp), tint = colors.inverseOnSurface)
+                        else Icon(AppGlyphs.VisibilityOff, null, Modifier.size(16.dp), tint = colors.inverseOnSurface)
                     }
                 }
                 Text(filterNames.getValue(key), Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -152,10 +150,10 @@ internal fun FilterPanel(s: EditorSession) {
             }
         }
         IconButton({ s.commit(replace(current.copy(enabled = !current.enabled))) }) {
-            if (current.enabled) Icon(Icons.Rounded.Visibility, "Desativar $name", tint = colors.primary)
-            else Icon(Icons.Rounded.VisibilityOff, "Ativar $name")
+            if (current.enabled) Icon(AppGlyphs.Visibility, "Desativar $name", tint = colors.primary)
+            else Icon(AppGlyphs.VisibilityOff, "Ativar $name")
         }
-        IconButton({ apply(steps - current, null) }) { Icon(Icons.Rounded.DeleteOutline, "Remover $name") }
+        IconButton({ apply(steps - current, null) }) { Icon(AppGlyphs.DeleteOutline, "Remover $name") }
     }
     if (current.enabled) {
         s.Adjust(if (current.end == null) "Intensidade" else "Início", current.amount.toFloat(), 0f..100f, "${current.amount}%") {
@@ -168,12 +166,12 @@ internal fun FilterPanel(s: EditorSession) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (steps.size > 1) {
             Row {
-                FilledTonalIconButton({ move(-1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Aplicar antes") }
-                FilledTonalIconButton({ move(1) }, enabled = index < steps.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Aplicar depois") }
+                FilledTonalIconButton({ move(-1) }, enabled = index > 0) { Icon(AppGlyphs.ArrowUpward, "Aplicar antes") }
+                FilledTonalIconButton({ move(1) }, enabled = index < steps.lastIndex) { Icon(AppGlyphs.ArrowDownward, "Aplicar depois") }
             }
         }
         if (s.work.animated) {
-            Option("Variar", current.end != null, Icons.Rounded.Timeline) {
+            Option("Variar", current.end != null, AppGlyphs.Timeline) {
                 s.commit(replace(current.copy(end = if (current.end == null) 100 - current.amount else null)))
                 s.autoplay()
             }
@@ -205,9 +203,9 @@ internal fun RecipeMenu(s: EditorSession) {
         s.commit(s.edit.copy(fx = list))
     }
     Box {
-        IconButton({ open = true }) { Icon(Icons.Rounded.CollectionsBookmark, "Combinações") }
+        IconButton({ open = true }) { Icon(AppGlyphs.CollectionsBookmark, "Combinações") }
         DropdownMenu(open, { open = false }) {
-            own?.let { DropdownMenuItem({ Text("Minha combinação") }, { load(it) }, leadingIcon = { Icon(Icons.Rounded.Bookmark, null) }) }
+            own?.let { DropdownMenuItem({ Text("Minha combinação") }, { load(it) }, leadingIcon = { Icon(AppGlyphs.Bookmark, null) }) }
             recipes.forEach { (title, steps) ->
                 if (s.work.animated || steps.none { it.key == "mosh" }) DropdownMenuItem({ Text(title) }, { load(steps) })
             }
@@ -218,8 +216,8 @@ internal fun RecipeMenu(s: EditorSession) {
                     prefs.edit { putString(slot, Gson().toJson(own)) }
                     open = false
                     s.warning = "Combinação guardada."
-                }, leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) })
-                DropdownMenuItem({ Text("Limpar filtros") }, { load(emptyList()) }, leadingIcon = { Icon(Icons.Rounded.LayersClear, null) })
+                }, leadingIcon = { Icon(AppGlyphs.BookmarkAdd, null) })
+                DropdownMenuItem({ Text("Limpar filtros") }, { load(emptyList()) }, leadingIcon = { Icon(AppGlyphs.LayersClear, null) })
             }
         }
     }

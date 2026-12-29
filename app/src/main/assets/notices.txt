@@ -27,6 +27,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+Tchello Icons 0.2.2 · Ícones da interface
+
+Material Icons Rounded (AndroidX Compose Material Icons 1.7.8, Google):
+Ajustes, fechar e equalizador. Copyright 2025 The Android Open Source Project.
+
+Material Symbols Rounded (Google): velocímetro e controles como volume,
+busca e rotação, entre outros. Referências para os controles:
+https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web
+
+Adaptações: curvas normalizadas na grade de 24 unidades, recortes e conversão
+para ImageVector. A engrenagem de Ajustes é animada em Canvas.
+A licença Apache 2.0 abaixo se aplica às duas coleções, não às demais artes.
+
 AndroidX, Jetpack Compose, Material Icons, Gson · Google / Android Open Source Project
 Kotlin e corrotinas · JetBrains
 

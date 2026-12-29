@@ -5,9 +5,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,16 +105,16 @@ private val Tool.label get() = when (this) {
 }
 
 private val Tool.icon: ImageVector get() = when (this) {
-    Tool.Cut -> Icons.Rounded.ContentCut
-    Tool.Border -> Icons.Rounded.BorderStyle
-    Tool.Text -> Icons.Rounded.TextFields
-    Tool.Ink -> Icons.Rounded.Brush
-    Tool.Image -> Icons.Rounded.CropRotate
-    Tool.Color -> Icons.Rounded.Palette
-    Tool.Filter -> Icons.Rounded.AutoAwesome
-    Tool.Sound -> Icons.Rounded.GraphicEq
-    Tool.Tags -> Icons.Rounded.EmojiEmotions
-    Tool.Motion -> Icons.Rounded.Animation
+    Tool.Cut -> AppGlyphs.ContentCut
+    Tool.Border -> AppGlyphs.BorderStyle
+    Tool.Text -> AppGlyphs.TextFields
+    Tool.Ink -> AppGlyphs.Brush
+    Tool.Image -> AppGlyphs.CropRotate
+    Tool.Color -> AppGlyphs.Palette
+    Tool.Filter -> AppGlyphs.AutoAwesome
+    Tool.Sound -> AppGlyphs.GraphicEq
+    Tool.Tags -> AppGlyphs.EmojiEmotions
+    Tool.Motion -> AppGlyphs.Animation
 }
 
 @Composable
@@ -151,7 +148,7 @@ private fun ToolStrip(s: EditorSession, panel: EditorPanel, side: Boolean) {
                     if (spare > 0f) Spacer(Modifier.weight(spare))
                     for (tool in row) {
                         val label = tool?.label ?: if (more) "Voltar" else "Mais"
-                        val icon = tool?.icon ?: if (more) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.MoreHoriz
+                        val icon = tool?.icon ?: if (more) AppGlyphs.ArrowBack else AppGlyphs.MoreHoriz
                         val target = if (restore in items) restore else null
                         val request = keyboard && restore != null && tool == target && enabled
                         Column(Modifier.weight(1f).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
@@ -260,7 +257,7 @@ private fun PanelHeader(s: EditorSession, panel: EditorPanel, tool: Tool, side: 
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (back) IconButton(enabled = enabled, onClick = {
                     if (preview) panel.preview(false) else panel.show(null)
-                }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
+                }) { Icon(AppGlyphs.ArrowBack, "Voltar") }
                 Text(title, Modifier.weight(1f).semantics { heading() },
                     style = when {
                         tight || scale > 1.5f -> MaterialTheme.typography.labelLarge
@@ -269,11 +266,11 @@ private fun PanelHeader(s: EditorSession, panel: EditorPanel, tool: Tool, side: 
                     }, fontWeight = FontWeight.SemiBold)
                 if (tool == Tool.Cut && !preview) {
                     if (roomy) TextButton(enabled = enabled, onClick = { panel.preview(true) }) {
-                        Icon(Icons.Rounded.Visibility, null, Modifier.size(18.dp))
+                        Icon(AppGlyphs.Visibility, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Prévia")
                     } else IconButton(enabled = enabled, onClick = { panel.preview(true) }) {
-                        Icon(Icons.Rounded.Visibility, "Prévia")
+                        Icon(AppGlyphs.Visibility, "Prévia")
                     }
                 }
                 if (tool == Tool.Filter) RecipeMenu(s)
@@ -284,11 +281,11 @@ private fun PanelHeader(s: EditorSession, panel: EditorPanel, tool: Tool, side: 
                     }
                 }
                 if (!side) IconButton(onClick = { panel.expanded = !panel.expanded }) {
-                    if (panel.expanded) Icon(Icons.Rounded.ExpandMore, "Recolher painel")
-                    else Icon(Icons.Rounded.ExpandLess, "Ampliar painel")
+                    if (panel.expanded) Icon(AppGlyphs.ExpandMore, "Recolher painel")
+                    else Icon(AppGlyphs.ExpandLess, "Ampliar painel")
                 }
                 FilledTonalIconButton(enabled = enabled, onClick = { panel.open(null, done = true) }) {
-                    Icon(Icons.Rounded.Check, "Concluir ${tool.title}")
+                    Icon(AppGlyphs.Check, "Concluir ${tool.title}")
                 }
             }
         }

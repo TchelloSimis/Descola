@@ -10,9 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -138,14 +135,14 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                     Column(Modifier.fillMaxWidth().padding(top = headroom), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(100.dp).clip(packCoverShape).background(colors.secondaryContainer),
                             contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Style, null, Modifier.size(52.dp), tint = colors.onSecondaryContainer)
+                            Icon(AppGlyphs.Style, null, Modifier.size(52.dp), tint = colors.onSecondaryContainer)
                         }
                         Spacer(Modifier.height(24.dp))
                         Button({ focus.clearFocus(); query = ""; onNew() }, Modifier.heightIn(min = 56.dp)) {
-                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo pacote")
+                            Icon(AppGlyphs.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo pacote")
                         }
                         TextButton({ focus.clearFocus(); query = ""; onImport() }) {
-                            Icon(Icons.Rounded.Restore, null, Modifier.size(20.dp))
+                            Icon(AppGlyphs.Restore, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp)); Text("Restaurar cópia")
                         }
                     }
@@ -163,10 +160,10 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                                 .semantics { contentDescription = "Buscar nos pacotes" },
                             singleLine = true, shape = CircleShape,
                             placeholder = { Text("Buscar", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            leadingIcon = { Icon(AppGlyphs.Search, null) },
                             trailingIcon = {
                                 if (query.isNotEmpty()) IconButton({ query = ""; grid.requestScrollToItem(0) }) {
-                                    Icon(Icons.Rounded.Close, "Limpar busca")
+                                    Icon(AppGlyphs.Close, "Limpar busca")
                                 }
                             },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -185,14 +182,14 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
                                         containerColor = if (order == PackOrder.Original) Color.Transparent else colors.secondaryContainer,
                                         contentColor = if (order == PackOrder.Original) colors.onSurfaceVariant else colors.onSecondaryContainer
                                     )) {
-                                    Icon(Icons.Rounded.SwapVert, "Ordenar: ${order.title}")
+                                    Icon(AppGlyphs.SwapVert, "Ordenar: ${order.title}")
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     PackOrder.entries.forEach { item ->
                                         DropdownMenuItem(
                                             text = { Text(item.title) },
                                             modifier = Modifier.semantics { selected = order == item },
-                                            trailingIcon = { if (order == item) Icon(Icons.Rounded.Check, null) },
+                                            trailingIcon = { if (order == item) Icon(AppGlyphs.Check, null) },
                                             onClick = { order = item; menu = false; grid.requestScrollToItem(0) }
                                         )
                                     }
@@ -225,8 +222,8 @@ fun Library(packs: List<Pack>, onOpen: (Pack) -> Unit, onNew: () -> Unit, onImpo
 @Composable
 private fun LibraryActions(onImport: () -> Unit, onNew: () -> Unit) {
     val focus = LocalFocusManager.current
-    IconButton({ focus.clearFocus(); onImport() }) { Icon(Icons.Rounded.Restore, "Restaurar cópia") }
-    FilledIconButton({ focus.clearFocus(); onNew() }) { Icon(Icons.Rounded.Add, "Novo pacote") }
+    IconButton({ focus.clearFocus(); onImport() }) { Icon(AppGlyphs.Restore, "Restaurar cópia") }
+    FilledIconButton({ focus.clearFocus(); onNew() }) { Icon(AppGlyphs.Add, "Novo pacote") }
 }
 
 internal fun Pack.coverSticker(): Sticker? = stickers.firstOrNull { it.id == coverId } ?: stickers.firstOrNull()
@@ -241,7 +238,7 @@ internal fun PackCover(pack: Pack, modifier: Modifier) {
     } else {
         val colors = MaterialTheme.colorScheme
         Box(modifier.clip(packCoverShape).background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(if (pack.animated) Icons.Rounded.Movie else Icons.Rounded.Style, null,
+            Icon(if (pack.animated) AppGlyphs.Movie else AppGlyphs.Style, null,
                 Modifier.fillMaxSize(.44f), tint = colors.onSurfaceVariant)
         }
     }
@@ -281,6 +278,6 @@ private fun PackRow(shelf: PackRowData, modifier: Modifier, open: () -> Unit) {
                 }
             }
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+        Icon(AppGlyphs.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
     }
 }

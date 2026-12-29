@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -130,7 +128,7 @@ internal fun AudioTrim(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val percent = "${(draft.volume * 100).roundToInt()}%"
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = colors.onSurfaceVariant)
+        Icon(AppGlyphs.VolumeUpRtl, null, tint = colors.onSurfaceVariant)
         Slider(draft.volume, { if (editing(Adjustment.Volume)) draft = draft.copy(volume = it) },
             enabled = enabled(Adjustment.Volume), valueRange = 0f..2f,
             onValueChangeFinished = { finish(Adjustment.Volume) { update(draft) } },

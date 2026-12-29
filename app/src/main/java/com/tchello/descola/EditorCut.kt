@@ -1,8 +1,6 @@
 package com.tchello.descola
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -47,7 +45,7 @@ internal fun CutPanel(s: EditorSession, panel: EditorPanel) {
         EditorPage.Refine -> if (s.canHint) RefinePanel(s, panel)
         else -> {
             ToolChoices {
-                Option("Automático", mask.auto || s.predicting, Icons.Rounded.AutoFixHigh) {
+                Option("Automático", mask.auto || s.predicting, AppGlyphs.AutoFixHigh) {
                     if (mask.auto) apply(mask.copy(auto = false))
                     else {
                         s.playing = false
@@ -55,7 +53,7 @@ internal fun CutPanel(s: EditorSession, panel: EditorPanel) {
                         s.predicting = true
                     }
                 }
-                PageButton(panel, EditorPage.Mask, "Ajustes", Icons.Rounded.Tune)
+                PageButton(panel, EditorPage.Mask, "Ajustes", AppGlyphs.Tune)
             }
             if (mask.auto && video) {
                 ToolChoices {
@@ -67,9 +65,9 @@ internal fun CutPanel(s: EditorSession, panel: EditorPanel) {
                 TextButton(onClick = { apply(mask.copy(perFrame = false, continuous = false)) }) { Text("Usar máscara fixa") }
             }
             if (!mask.isContinuous) ToolChoices {
-                PageButton(panel, EditorPage.Brush, "Pincel", Icons.Rounded.Brush)
-                PageButton(panel, EditorPage.Lasso, "Laço", Icons.Rounded.Gesture)
-                if (s.canHint) PageButton(panel, EditorPage.Refine, "Refinar", Icons.Rounded.AddLocationAlt)
+                PageButton(panel, EditorPage.Brush, "Pincel", AppGlyphs.Brush)
+                PageButton(panel, EditorPage.Lasso, "Laço", AppGlyphs.Gesture)
+                if (s.canHint) PageButton(panel, EditorPage.Refine, "Refinar", AppGlyphs.AddLocationAlt)
             }
             if (mask.auto && mask.perFrame && video) {
                 CutNote(when {
@@ -97,8 +95,8 @@ private fun RefinePanel(s: EditorSession, panel: EditorPanel) {
     val count = mask.hints.size
     val cursor = panel.cursor
     ToolChoices {
-        Option("Manter", panel.keep, Icons.Rounded.Add) { panel.keep = true }
-        Option("Remover", !panel.keep, Icons.Rounded.Remove) { panel.keep = false }
+        Option("Manter", panel.keep, AppGlyphs.Add) { panel.keep = true }
+        Option("Remover", !panel.keep, AppGlyphs.Remove) { panel.keep = false }
     }
     if (count >= MAX_HINTS) CutNote("Limite de $MAX_HINTS pontos. Desfaça ou limpe os pontos para continuar.")
     else if (cursor == null) CutNote("Toque na imagem para marcar um ponto.")
@@ -152,7 +150,7 @@ internal fun CutPreviewPanel(s: EditorSession) {
 @Composable
 private fun ResetZoom(s: EditorSession) {
     TextButton(onClick = { s.magnify(1f) }) {
-        Icon(Icons.Rounded.ZoomOutMap, null, Modifier.size(18.dp))
+        Icon(AppGlyphs.ZoomOutMap, null, Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("Redefinir zoom")
     }

@@ -17,8 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,7 +79,7 @@ private fun StickerType(moving: Boolean, select: (Boolean) -> Unit, plural: Bool
                     .padding(horizontal = 6.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     if (!narrow) {
-                        Icon(if (index == 0) Icons.Rounded.Image else Icons.Rounded.Animation,
+                        Icon(if (index == 0) AppGlyphs.Image else AppGlyphs.Animation,
                             null, Modifier.size(20.dp), tint = ink)
                         Spacer(Modifier.width(8.dp))
                     }
@@ -120,11 +118,11 @@ private fun EntryButtons(paper: Dp, compact: Boolean, pick: (Entry) -> Unit) {
             }
         }
         if (stacked) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("Tirar foto", Icons.Rounded.PhotoCamera, Entry.CAMERA, Modifier.fillMaxWidth())
-            Action("Em branco", Icons.Rounded.Draw, Entry.BLANK, Modifier.fillMaxWidth())
+            Action("Tirar foto", AppGlyphs.PhotoCamera, Entry.CAMERA, Modifier.fillMaxWidth())
+            Action("Em branco", AppGlyphs.Draw, Entry.BLANK, Modifier.fillMaxWidth())
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("Tirar foto", Icons.Rounded.PhotoCamera, Entry.CAMERA, Modifier.weight(1f))
-            Action("Em branco", Icons.Rounded.Draw, Entry.BLANK, Modifier.weight(1f))
+            Action("Tirar foto", AppGlyphs.PhotoCamera, Entry.CAMERA, Modifier.weight(1f))
+            Action("Em branco", AppGlyphs.Draw, Entry.BLANK, Modifier.weight(1f))
         }
     }
 }
@@ -177,7 +175,7 @@ private fun PaperButton(height: Dp, compact: Boolean, open: () -> Unit) {
         .padding(horizontal = 24.dp).padding(top = 20.dp, bottom = if (compact) 28.dp else 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp, Alignment.CenterVertically)) {
-        Icon(Icons.Rounded.AddPhotoAlternate, null, Modifier.size(if (compact) 36.dp else 72.dp), tint = colors.onPrimary)
+        Icon(AppGlyphs.AddPhotoAlternate, null, Modifier.size(if (compact) 36.dp else 72.dp), tint = colors.onPrimary)
         Text("Foto ou vídeo", color = colors.onPrimary, textAlign = TextAlign.Center,
             style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold)
@@ -250,7 +248,7 @@ private fun SheetHeading(title: String) {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SheetHeading("Salvar em")
                     FilledTonalButton(new, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Icon(Icons.Rounded.Add, null)
+                        Icon(AppGlyphs.Add, null)
                         Spacer(Modifier.width(8.dp))
                         Text("Novo pacote", textAlign = TextAlign.Center)
                     }
